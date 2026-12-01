@@ -2,10 +2,13 @@
 
 This repository owns the `bigboard` program: the terminal commands, the MCP
 server and its panel, and the `bigboard-explore` and `bigboard-configure`
-skills. The earlier native macOS app is in the history at tag `v3.2.1`. See
-the [guide](README.md) for data semantics and the desktop-host verification
-checklist. Check every statement in the README, the skills, the usage text,
-and the tool descriptions against the code when behaviour changes.
+skills. The earlier native macOS app is in the history at tag `v3.2.1`. The
+[README](README.md) is a short introduction; keep it short. Data semantics
+live in the [reference](docs/reference.md), and building, releasing, and the
+desktop-host verification checklist in the
+[development guide](docs/development.md). Check every statement in those
+three, the skills, the usage text, and the tool descriptions against the code
+when behaviour changes.
 
 ## Development and distribution
 
