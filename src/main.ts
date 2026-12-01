@@ -16,8 +16,9 @@ Commands:
   mcp        Run the BigBoard MCP server over stdio.
   install    Link BigBoard's skills into each harness and register the MCP
              server with each one. Safe to run again. --json
-  doctor     Report the version, the store's schema version, where skills are
-             linked, and which harnesses have the server registered. --json
+  doctor     Report the version, the store's schema version, whether the
+             installed skills match this version, where they are linked,
+             and which harnesses have the server registered. --json
 
 Options:
   --version  Print the version.

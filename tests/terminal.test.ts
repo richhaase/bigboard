@@ -389,6 +389,7 @@ test("refresh, doctor and install report with marks a reader can scan", () => {
     skills: {
       directory: join(home, ".local/share/bigboard/skills"),
       installed: ["bigboard-configure", "bigboard-explore"],
+      outdated: [],
       links: [
         { path: join(home, ".claude/skills/bigboard-explore"), state: "linked" },
         { path: join(home, ".agents/skills/bigboard-explore"), state: "missing" },
@@ -429,6 +430,13 @@ test("refresh, doctor and install report with marks a reader can scan", () => {
   assert.match(
     renderDoctor({ ...doctor, skills: { ...doctor.skills, installed: [], links: [] } }, plain),
     /· Skills {2}none installed; run `bigboard install`\n/,
+  );
+  assert.match(
+    renderDoctor(
+      { ...doctor, skills: { ...doctor.skills, outdated: ["bigboard-explore"] } },
+      plain,
+    ),
+    /! Skills {2}bigboard-explore differs from this version; run `bigboard install`\n/,
   );
   const install: InstallReport = {
     version: "4.1.0",

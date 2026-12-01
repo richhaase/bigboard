@@ -15,8 +15,9 @@ bigboard install
 ```
 
 `bigboard install` links BigBoard's two skills and registers its MCP server
-with Claude Code and Codex. Start a fresh chat afterwards. After
-`brew upgrade bigboard`, run `bigboard install` again.
+with Claude Code and Codex. Start a fresh chat afterwards. You
+rarely need it again: after an upgrade, `bigboard doctor` says if the skills
+changed and `install` should be rerun.
 
 You need Git 2.31 or later and local clones of the GitHub repositories you
 want to see. The board needs a chat app that supports MCP Apps; the terminal

@@ -5,6 +5,7 @@ import {
   lstatSync,
   mkdirSync,
   readdirSync,
+  readFileSync,
   readlinkSync,
   realpathSync,
   rmSync,
@@ -72,7 +73,7 @@ export interface DoctorReport {
     schemaVersion: number | null;
     supportedSchemaVersion: number;
   };
-  skills: { directory: string; installed: string[]; links: SkillLink[] };
+  skills: { directory: string; installed: string[]; outdated: string[]; links: SkillLink[] };
   servers: Registration[];
 }
 
@@ -94,6 +95,23 @@ function skillNames(directory: string): string[] {
     .filter(entry => entry.isDirectory() && existsSync(join(directory, entry.name, "SKILL.md")))
     .map(entry => entry.name)
     .sort();
+}
+function sameFile(shipped: string, installed: string): boolean {
+  try {
+    return readFileSync(shipped).equals(readFileSync(installed));
+  } catch {
+    return false;
+  }
+}
+function current(shipped: string, installed: string): boolean {
+  const icon = join(packageRoot(), "assets", "icon.png");
+  if (existsSync(icon) && !sameFile(icon, join(installed, "assets", "icon.png"))) return false;
+  return readdirSync(shipped, { recursive: true, withFileTypes: true })
+    .filter(entry => entry.isFile())
+    .every(entry => {
+      const file = join(entry.parentPath, entry.name);
+      return sameFile(file, join(installed, file.slice(shipped.length + 1)));
+    });
 }
 function linkTargets(names: string[]): Array<{ path: string; target: string }> {
   const skills = join(dataDirectory(), "skills");
@@ -217,9 +235,12 @@ export async function doctor(): Promise<DoctorReport> {
   }
   const directory = join(dataDirectory(), "skills");
   const installed = skillNames(directory);
-  const expected = [
-    ...new Set([...skillNames(join(packageRoot(), "skills")), ...installed]),
-  ].sort();
+  const source = join(packageRoot(), "skills");
+  const shipped = skillNames(source);
+  const expected = [...new Set([...shipped, ...installed])].sort();
+  const outdated = installed.length
+    ? shipped.filter(name => !current(join(source, name), join(directory, name)))
+    : [];
   const command = serverCommand();
   const servers: Registration[] = [];
   for (const harness of HARNESSES) servers.push(await registration(harness, command));
@@ -235,6 +256,7 @@ export async function doctor(): Promise<DoctorReport> {
     skills: {
       directory,
       installed,
+      outdated,
       links: linkTargets(expected).map(({ path: link, target }) => ({
         path: link,
         state: linkState(link, target),
