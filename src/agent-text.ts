@@ -47,19 +47,22 @@ export function peopleText(people: PeopleResult): string {
     `${people.people.length}/${plural(people.totalPeople, "person", "people")} on this page. ${people.coverage.note}\n${JSON.stringify({ people: people.people, nextCursor: people.nextCursor })}`
   );
 }
-function change(current: number, previous: number | null | undefined): string {
+function versusPrevious(current: number, previous: number | null | undefined): string {
   if (previous === null || previous === undefined) return "";
   const difference = current - previous;
   return ` (${difference > 0 ? "+" : ""}${difference} vs ${previous} in the previous period)`;
 }
-export function digestText(digest: ActivityDigest): string {
+function section(title: string, lines: string[]): string[] {
+  return lines.length ? ["", title, ...lines] : [];
+}
+function digestSummary(digest: ActivityDigest): string[] {
   const { totals } = digest;
   const lines = [
     `BigBoard digest: ${digest.query.repository === "all" ? "all configured repositories" : digest.query.repository}, last ${digest.query.days} day${digest.query.days === 1 ? "" : "s"}, ${scopeText(digest.scope)}.`,
     digest.collectedAt
       ? `Collected ${digest.collectedAt}. ${digest.coverage.note}`
       : digest.coverage.note,
-    `Totals: ${plural(totals.commits, "non-merge commit")}${change(totals.commits, totals.previousCommits)}, +${totals.additions}/-${totals.deletions} lines${totals.unknownLineCommits ? ` (${plural(totals.unknownLineCommits, "commit has", "commits have")} unknown line counts)` : ""}, ${plural(digest.contributors.total, "contributor")}${digest.contributors.new === null ? "" : `, ${digest.contributors.new} new in this period`}, ${plural(digest.repositories.length + digest.otherRepositories, "active repository", "active repositories")}.`,
+    `Totals: ${plural(totals.commits, "non-merge commit")}${versusPrevious(totals.commits, totals.previousCommits)}, +${totals.additions}/-${totals.deletions} lines${totals.unknownLineCommits ? ` (${plural(totals.unknownLineCommits, "commit has", "commits have")} unknown line counts)` : ""}, ${plural(digest.contributors.total, "contributor")}${digest.contributors.new === null ? "" : `, ${digest.contributors.new} new in this period`}, ${plural(digest.repositories.length + digest.otherRepositories, "active repository", "active repositories")}.`,
   ];
   if (digest.query.compare && totals.previousCommits === null && digest.collectedAt)
     lines.push("The previous period is not fully collected, so no comparison is given.");
@@ -69,45 +72,47 @@ export function digestText(digest: ActivityDigest): string {
   if (stale) lines.push(`Oldest recorded fetch: ${stale.repository} at ${stale.fetchedAt}.`);
   const unfetched = unfetchedText(digest.coverage.repositories).trim();
   if (unfetched) lines.push(unfetched);
-  if (digest.highlights.length) {
-    lines.push("", "Highlights:");
-    for (const item of digest.highlights)
-      lines.push(
-        `- ${item.kind === "repository-change" ? `${item.repository} moved most` : `${item.kind === "peak" ? "Busiest" : "Largest change in"} ${digest.interval} starting ${localMoment(item.bucketStart, digest.scope.timezone)}`}: ${plural(item.commits, "commit")}${change(item.commits, item.previousCommits)}`,
-      );
-  }
-  if (digest.repositories.length) {
-    lines.push("", "Repositories:");
-    for (const repo of digest.repositories) {
-      lines.push(
-        `- ${repo.repository}: ${plural(repo.commits, "commit")}${change(repo.commits, repo.previousCommits)}, +${repo.additions}/-${repo.deletions}, ${plural(repo.people, "contributor")}`,
-      );
-      for (const commit of repo.recent)
-        lines.push(
-          `  - ${localMoment(commit.timestamp, digest.scope.timezone)} ${commit.sha} ${commit.contributor}: ${commit.subject}`,
-        );
-    }
-    if (digest.otherRepositories)
-      lines.push(
-        `- and ${plural(digest.otherRepositories, "more repository", "more repositories")}`,
-      );
-  }
-  if (digest.people.length) {
-    lines.push("", "People:");
-    for (const person of digest.people) {
-      lines.push(
-        `- ${person.name} <${person.identity}>${person.newInPeriod ? " (new)" : ""}: ${plural(person.commits, "commit")}${change(person.commits, person.previousCommits)}, +${person.additions}/-${person.deletions}, in ${person.repositories.join(", ")}`,
-      );
-      for (const subject of person.recent) lines.push(`  - ${subject}`);
-    }
-    if (digest.otherPeople) lines.push(`- and ${plural(digest.otherPeople, "more contributor")}`);
-  }
-  if (digest.areas.length) {
-    lines.push("", `Most-changed areas (from up to ${MAX_EVIDENCE_FILES} paths per commit):`);
-    for (const area of digest.areas)
-      lines.push(
-        `- ${area.repository} ${area.area}: ${plural(area.commits, "commit")}, +${area.additions}/-${area.deletions}`,
-      );
-  }
-  return lines.join("\n");
+  return lines;
+}
+function highlightLines(digest: ActivityDigest): string[] {
+  return digest.highlights.map(
+    item =>
+      `- ${item.kind === "repository-change" ? `${item.repository} moved most` : `${item.kind === "peak" ? "Busiest" : "Largest change in"} ${digest.interval} starting ${localMoment(item.bucketStart, digest.scope.timezone)}`}: ${plural(item.commits, "commit")}${versusPrevious(item.commits, item.previousCommits)}`,
+  );
+}
+function repositoryLines(digest: ActivityDigest): string[] {
+  const lines = digest.repositories.flatMap(repo => [
+    `- ${repo.repository}: ${plural(repo.commits, "commit")}${versusPrevious(repo.commits, repo.previousCommits)}, +${repo.additions}/-${repo.deletions}, ${plural(repo.people, "contributor")}`,
+    ...repo.recent.map(
+      commit =>
+        `  - ${localMoment(commit.timestamp, digest.scope.timezone)} ${commit.sha} ${commit.contributor}: ${commit.subject}`,
+    ),
+  ]);
+  if (lines.length && digest.otherRepositories)
+    lines.push(`- and ${plural(digest.otherRepositories, "more repository", "more repositories")}`);
+  return lines;
+}
+function peopleLines(digest: ActivityDigest): string[] {
+  const lines = digest.people.flatMap(person => [
+    `- ${person.name} <${person.identity}>${person.newInPeriod ? " (new)" : ""}: ${plural(person.commits, "commit")}${versusPrevious(person.commits, person.previousCommits)}, +${person.additions}/-${person.deletions}, in ${person.repositories.join(", ")}`,
+    ...person.recent.map(subject => `  - ${subject}`),
+  ]);
+  if (lines.length && digest.otherPeople)
+    lines.push(`- and ${plural(digest.otherPeople, "more contributor")}`);
+  return lines;
+}
+export function digestText(digest: ActivityDigest): string {
+  return [
+    ...digestSummary(digest),
+    ...section("Highlights:", highlightLines(digest)),
+    ...section("Repositories:", repositoryLines(digest)),
+    ...section("People:", peopleLines(digest)),
+    ...section(
+      `Most-changed areas (from up to ${MAX_EVIDENCE_FILES} paths per commit):`,
+      digest.areas.map(
+        area =>
+          `- ${area.repository} ${area.area}: ${plural(area.commits, "commit")}, +${area.additions}/-${area.deletions}`,
+      ),
+    ),
+  ].join("\n");
 }

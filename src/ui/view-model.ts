@@ -40,6 +40,32 @@ export interface ViewProps extends ShellProps {
   board: BoardSnapshot;
 }
 
+function boardFacts(board: BoardSnapshot | null, byLines: boolean) {
+  if (!board)
+    return {
+      timezone: "UTC",
+      hasSources: false,
+      hasCollection: false,
+      interval: "day" as BucketInterval,
+      repositoryTotals: [] as RepositoryTotal[],
+      totalValue: 0,
+      historyComplete: false,
+      refreshing: false,
+    };
+  const hasSources = board.configuration.repositories.length > 0;
+  return {
+    timezone: board.scope.timezone,
+    hasSources,
+    hasCollection: hasSources && Boolean(board.collectedAt),
+    interval: board.interval,
+    repositoryTotals: board.repositories,
+    totalValue: byLines ? board.totals.additions + board.totals.deletions : board.totals.commits,
+    historyComplete:
+      board.coverage.repositories.every(source => source.historyComplete) && !board.historyStart,
+    refreshing: board.refresh?.status === "running",
+  };
+}
+
 export function describeView(state: BoardViewState): View {
   const board = state.snapshot;
   const activityView = state.view === "activity";
@@ -53,11 +79,9 @@ export function describeView(state: BoardViewState): View {
   const byLines = state.metric === "lines";
   const personValue = (person: { commits: number; additions: number; deletions: number }) =>
     byLines ? person.additions + person.deletions : person.commits;
-  const timezone = board?.scope.timezone ?? "UTC";
-  const hasSources = Boolean(board?.configuration.repositories.length);
-  const interval = board?.interval ?? "day";
-  const repositoryTotals = board?.repositories ?? [];
+  const { refreshing, ...facts } = boardFacts(board, byLines);
   return {
+    ...facts,
     activityView,
     peopleView,
     selectedBucket,
@@ -65,23 +89,10 @@ export function describeView(state: BoardViewState): View {
     byLines,
     personValue,
     peopleMax: Math.max(1, ...state.people.map(personValue)),
-    totalValue: board
-      ? byLines
-        ? board.totals.additions + board.totals.deletions
-        : board.totals.commits
-      : 0,
-    timezone,
-    hasSources,
-    hasCollection: hasSources && Boolean(board?.collectedAt),
-    refreshRunning: state.sourceRefreshing || board?.refresh?.status === "running",
-    historyComplete: Boolean(
-      board?.coverage.repositories.every(source => source.historyComplete) && !board.historyStart,
-    ),
-    interval,
-    label: (value: string) => intervalLabel(value, interval, timezone),
+    refreshRunning: state.sourceRefreshing || refreshing,
+    label: (value: string) => intervalLabel(value, facts.interval, facts.timezone),
     hasDetails: Boolean(selectedBucket || selectedPerson),
-    repositoryTotals,
-    heatMax: Math.max(1, ...repositoryTotals.flatMap(total => total.series)),
+    heatMax: Math.max(1, ...facts.repositoryTotals.flatMap(total => total.series)),
     areaMax: Math.max(1, ...state.areas.map(area => area.commits)),
   };
 }

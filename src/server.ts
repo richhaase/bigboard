@@ -4,7 +4,12 @@ import {
   registerAppTool,
 } from "@modelcontextprotocol/ext-apps/server";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import type { RequestHandlerExtra } from "@modelcontextprotocol/sdk/shared/protocol.js";
+import type {
+  CallToolResult,
+  ServerNotification,
+  ServerRequest,
+} from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { boardText, digestText, evidenceText, peopleText } from "./agent-text";
 import type { BoardStore } from "./board-store";
@@ -19,9 +24,11 @@ import {
   FETCH_INTERVAL_MINUTES,
   OPEN_WAIT_SECONDS,
   PERIOD_DAYS,
+  type RefreshProgress,
 } from "./shared";
 
 const boardId = z.string().uuid();
+const ICONS = [{ src: BIGBOARD_ICON_DATA_URL, mimeType: "image/png", sizes: ["1254x1254"] }];
 const annotations = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
 async function toolResult<T extends object>(
   operation: () => T | Promise<T>,
@@ -49,14 +56,30 @@ function panelHtml(html: string, store: BoardStore): string {
     return html;
   }
 }
-export function createBigboardServer(html: string, store: BoardStore): McpServer {
-  const icons = [{ src: BIGBOARD_ICON_DATA_URL, mimeType: "image/png", sizes: ["1254x1254"] }];
-  const server = new McpServer({
-    name: "bigboard",
-    title: "BigBoard",
-    version: APP_VERSION,
-    icons,
-  });
+type ToolExtra = RequestHandlerExtra<ServerRequest, ServerNotification>;
+
+function progressNotifier(extra: ToolExtra): (progress: RefreshProgress) => void {
+  const progressToken = extra._meta?.progressToken;
+  let lastProgress = -1;
+  return progress => {
+    const completed = progress.git.completedRepositories;
+    if (progressToken === undefined || completed <= lastProgress) return;
+    lastProgress = completed;
+    extra
+      .sendNotification({
+        method: "notifications/progress",
+        params: {
+          progressToken,
+          progress: completed,
+          total: progress.git.totalRepositories,
+          message: `${progress.message} Git repositories checked ${completed}/${progress.git.totalRepositories}.`,
+        },
+      })
+      .catch(() => {});
+  };
+}
+
+function registerBoardResource(server: McpServer, html: string, store: BoardStore): void {
   const resourceMeta = {
     ui: { csp: { connectDomains: [], resourceDomains: [] }, prefersBorder: true },
   };
@@ -66,7 +89,7 @@ export function createBigboardServer(html: string, store: BoardStore): McpServer
     BOARD_RESOURCE_URI,
     {
       description: "Activity and People views for configured repositories",
-      icons,
+      icons: ICONS,
       _meta: resourceMeta,
     },
     async () => ({
@@ -80,6 +103,9 @@ export function createBigboardServer(html: string, store: BoardStore): McpServer
       ],
     }),
   );
+}
+
+function registerBoardTools(server: McpServer, store: BoardStore): void {
   registerAppTool(
     server,
     "open_board",
@@ -236,6 +262,9 @@ export function createBigboardServer(html: string, store: BoardStore): McpServer
     ({ days, repository, compare }) =>
       toolResult(() => store.digest(days ?? 7, repository ?? "all", compare ?? true), digestText),
   );
+}
+
+function registerSourceTools(server: McpServer, store: BoardStore): void {
   server.registerTool(
     "discover_sources",
     {
@@ -304,28 +333,19 @@ export function createBigboardServer(html: string, store: BoardStore): McpServer
       annotations: { ...annotations, readOnlyHint: false, openWorldHint: true },
       _meta: { ui: { visibility: ["model", "app"] } },
     },
-    (_, extra) => {
-      let lastProgress = -1;
-      return toolResult(() =>
-        store.refresh(extra.signal, progress => {
-          const progressToken = extra._meta?.progressToken;
-          const completed = progress.git.completedRepositories;
-          if (progressToken === undefined || completed <= lastProgress) return;
-          lastProgress = completed;
-          void extra
-            .sendNotification({
-              method: "notifications/progress",
-              params: {
-                progressToken,
-                progress: completed,
-                total: progress.git.totalRepositories,
-                message: `${progress.message} Git repositories checked ${completed}/${progress.git.totalRepositories}.`,
-              },
-            })
-            .catch(() => {});
-        }),
-      );
-    },
+    (_, extra) => toolResult(() => store.refresh(extra.signal, progressNotifier(extra))),
   );
+}
+
+export function createBigboardServer(html: string, store: BoardStore): McpServer {
+  const server = new McpServer({
+    name: "bigboard",
+    title: "BigBoard",
+    version: APP_VERSION,
+    icons: ICONS,
+  });
+  registerBoardResource(server, html, store);
+  registerBoardTools(server, store);
+  registerSourceTools(server, store);
   return server;
 }

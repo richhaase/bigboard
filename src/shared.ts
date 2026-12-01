@@ -73,6 +73,10 @@ export interface GitCollectionResult {
   fetchFailed?: boolean;
 }
 
+export function byCodeUnit(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
 export function trackingRef(
   repository: Pick<ConfiguredRepository, "remote" | "defaultBranch">,
 ): string {

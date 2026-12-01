@@ -27,7 +27,7 @@ import type {
   RepositoryTotal,
   ScopeQuery,
 } from "./shared";
-import { MAX_EVIDENCE_FILES, trackingRef } from "./shared";
+import { byCodeUnit, MAX_EVIDENCE_FILES, trackingRef } from "./shared";
 
 const PAGE_SIZE = 25;
 const MAX_CURSOR_LENGTH = 16_384;
@@ -273,8 +273,7 @@ function summarizePeople(
     const known = new Set(before.map(gitPersonId));
     for (const person of people.values()) person.newInPeriod = !known.has(person.id);
   }
-  for (const person of people.values())
-    person.repositories.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  for (const person of people.values()) person.repositories.sort(byCodeUnit);
   return [...people.values()].sort(
     (a, b) =>
       b.commits - a.commits || a.identity.localeCompare(b.identity) || a.id.localeCompare(b.id),

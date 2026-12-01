@@ -17,7 +17,7 @@ import { isAbsolute, join } from "node:path";
 import { promisify } from "node:util";
 import { SCHEMA_VERSION, storedSchemaVersion } from "./board-store";
 import { BoardError } from "./errors";
-import { APP_VERSION } from "./shared";
+import { APP_VERSION, byCodeUnit } from "./shared";
 
 const exec = promisify(execFile);
 const SERVER_NAME = "bigboard";
@@ -92,7 +92,7 @@ function skillNames(directory: string): string[] {
   return readdirSync(directory, { withFileTypes: true })
     .filter(entry => entry.isDirectory() && existsSync(join(directory, entry.name, "SKILL.md")))
     .map(entry => entry.name)
-    .sort();
+    .sort(byCodeUnit);
 }
 function sameFile(shipped: string, installed: string): boolean {
   try {
@@ -226,7 +226,7 @@ export async function doctor(): Promise<DoctorReport> {
   const installed = skillNames(directory);
   const source = join(packageRoot(), "skills");
   const shipped = skillNames(source);
-  const expected = [...new Set([...shipped, ...installed])].sort();
+  const expected = [...new Set([...shipped, ...installed])].sort(byCodeUnit);
   const outdated = installed.length
     ? shipped.filter(name => !skillUpToDate(join(source, name), join(directory, name)))
     : [];

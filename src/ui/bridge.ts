@@ -16,7 +16,7 @@ export class McpBoardBridge implements BoardBridge, PanelDataSource {
 
   async connect(onResult: (result: ToolResult) => void, onTeardown?: () => void): Promise<void> {
     this.app.ontoolresult = onResult;
-    this.app.onteardown = async () => {
+    this.app.onteardown = () => {
       onTeardown?.();
       return {};
     };

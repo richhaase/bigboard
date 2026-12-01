@@ -7,6 +7,7 @@ import type {
   BoardMetric,
   BoardSnapshot,
   PeopleResult,
+  RepositoryCoverage,
   SourceConfiguration,
 } from "../shared";
 import { ago } from "../time";
@@ -424,6 +425,14 @@ export function renderPeople(people: PeopleResult, sort: BoardMetric, screen: Sc
   return out.join("\n");
 }
 
+function sourceState(screen: Screen, coverage: RepositoryCoverage | undefined): string {
+  if (coverage?.fetchFailed) return paint(screen, "✗ fetch failed", "red");
+  if (!coverage?.revision) return paint(screen, "· not collected", "dim");
+  if (!coverage.historyComplete) return paint(screen, "! history incomplete", "yellow");
+  if (!coverage.linesComplete) return paint(screen, "! lines incomplete", "yellow");
+  return paint(screen, "✓", "green");
+}
+
 export function renderSources(
   sources: SourceConfiguration,
   board: BoardSnapshot,
@@ -455,15 +464,7 @@ export function renderSources(
   };
   const rows = sources.repositories.map(repo => {
     const coverage = board.coverage.repositories.find(value => value.repository === repo.id);
-    const state = coverage?.fetchFailed
-      ? paint(screen, "✗ fetch failed", "red")
-      : coverage?.revision && !coverage.historyComplete
-        ? paint(screen, "! history incomplete", "yellow")
-        : coverage?.revision && !coverage.linesComplete
-          ? paint(screen, "! lines incomplete", "yellow")
-          : coverage?.revision
-            ? paint(screen, "✓", "green")
-            : paint(screen, "· not collected", "dim");
+    const state = sourceState(screen, coverage);
     return [
       name(repo.id),
       paint(screen, `${repo.remote}/${repo.defaultBranch}`, "dim"),

@@ -17,8 +17,10 @@ import type {
   SelectionContext,
 } from "../shared";
 import { OPEN_WAIT_SECONDS } from "../shared";
+import { SECOND } from "../time";
 
-export const OPENING_WAIT_MILLISECONDS = (OPEN_WAIT_SECONDS + 15) * 1000;
+const OPENING_GRACE_SECONDS = 15;
+export const OPENING_WAIT_MILLISECONDS = (OPEN_WAIT_SECONDS + OPENING_GRACE_SECONDS) * SECOND;
 
 export interface ToolResult {
   isError?: boolean;
