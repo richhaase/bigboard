@@ -1,0 +1,362 @@
+import { randomUUID } from "node:crypto";
+import type { Dependencies } from "../dependencies";
+import { BoardError, describeError } from "../errors";
+import { projectCoverage } from "../projection";
+import {
+  COLLECTION_DAYS,
+  type CollectedWorkspace,
+  type ConfiguredRepository,
+  type GitCollectionResult,
+  type RefreshProgress,
+  type SourceConfiguration,
+} from "../shared";
+import type { StoreDatabase } from "../store/database";
+import { DAY, SECOND } from "../time";
+import type { Fetcher } from "./fetch";
+import { notify, type ProgressListener, ProgressReporter } from "./progress";
+
+const REFRESH_TIMEOUT = 150 * SECOND;
+const FETCH_TIMEOUT = 60 * SECOND;
+const COLLECTIONS_AT_ONCE = 4;
+const FOLLOW_INTERVAL = 200;
+const SUPERSEDED =
+  "Source settings or collected data changed while refreshing. Read the board and refresh again if needed.";
+
+export type Probe = Awaited<ReturnType<Dependencies["probeRepository"]>> & {
+  fetchFailed?: boolean;
+};
+export type Probes = Map<string, Probe>;
+
+export interface RefreshResult {
+  joined?: true;
+  collectionId: string;
+  collectedAt: string;
+  configurationRevision: number;
+  repositoryCount: number;
+  complete: boolean;
+  notFetched: string[];
+  note: string;
+}
+
+interface RefreshRun {
+  revision: number;
+  listeners: Set<ProgressListener>;
+  result: Promise<RefreshResult>;
+}
+
+function unreadable(repository: ConfiguredRepository): GitCollectionResult {
+  return {
+    repository,
+    revision: null,
+    ref: `refs/remotes/${repository.remote}/${repository.defaultBranch}`,
+    shallow: false,
+    partial: false,
+    complete: false,
+    linesComplete: false,
+    records: [],
+    error: "Git history could not be read. Check the selected clone and default remote branch.",
+  };
+}
+
+function reusable(collected: GitCollectionResult | undefined, probe: Probe | undefined): boolean {
+  return Boolean(
+    collected &&
+      probe &&
+      probe.revision !== null &&
+      probe.revision === collected.revision &&
+      (collected.complete || collected.shallow || collected.partial),
+  );
+}
+
+export class Refresher {
+  private run: RefreshRun | null = null;
+
+  constructor(
+    private readonly database: StoreDatabase,
+    private readonly fetcher: Fetcher,
+    private readonly deps: Pick<Dependencies, "now" | "collectGitHistory">,
+  ) {}
+
+  get running(): boolean {
+    return this.run !== null;
+  }
+
+  async refresh(
+    signal?: AbortSignal,
+    onProgress?: ProgressListener,
+    probes?: Probes,
+  ): Promise<RefreshResult> {
+    const revision = this.database.sources().revision;
+    const active = this.run;
+    if (active && active.revision === revision) {
+      if (onProgress) active.listeners.add(onProgress);
+      try {
+        return { ...(await active.result), joined: true };
+      } finally {
+        if (onProgress) active.listeners.delete(onProgress);
+      }
+    }
+    const listeners = new Set(onProgress ? [onProgress] : []);
+    const run: RefreshRun = {
+      revision,
+      listeners,
+      result: this.collect(listeners, signal, probes),
+    };
+    this.run = run;
+    try {
+      return await run.result;
+    } finally {
+      if (this.run === run) this.run = null;
+    }
+  }
+
+  private async collect(
+    listeners: Set<ProgressListener>,
+    signal?: AbortSignal,
+    probes?: Probes,
+  ): Promise<RefreshResult> {
+    const configuration = this.database.sources();
+    if (!configuration.repositories.length)
+      throw new BoardError(
+        "sources_required",
+        "Configure repository paths or import the native BigBoard selection before refreshing.",
+      );
+    const until = this.deps.now().toISOString();
+    const reporter = new ProgressReporter(
+      this.database,
+      this.deps,
+      listeners,
+      until,
+      configuration.repositories.length,
+    );
+    const claim = this.database.transaction(
+      "IMMEDIATE",
+      (): { elsewhere: string } | { elsewhere: null; epoch: number } => {
+        const elsewhere = this.database.runningElsewhere(configuration.revision);
+        if (elsewhere) return { elsewhere };
+        return {
+          elsewhere: null,
+          epoch: this.database.claimRefresh(configuration.revision, reporter.progress),
+        };
+      },
+    );
+    if (claim.elsewhere !== null)
+      return this.follow(claim.elsewhere, configuration, listeners, signal);
+
+    const since = new Date(Date.parse(until) - COLLECTION_DAYS * DAY).toISOString();
+    const limit = AbortSignal.timeout(REFRESH_TIMEOUT);
+    const bounded = signal ? AbortSignal.any([signal, limit]) : limit;
+    reporter.announce();
+    try {
+      const unfetched = probes ? null : await this.fetchFirst(configuration, reporter, bounded);
+      const git = await this.gather(
+        configuration,
+        reporter,
+        bounded,
+        { since, until },
+        probes,
+        unfetched,
+      );
+      bounded.throwIfAborted();
+      const collection: CollectedWorkspace = {
+        id: randomUUID(),
+        configRevision: configuration.revision,
+        generatedAt: this.deps.now().toISOString(),
+        since,
+        until,
+        git: git.sort((a, b) => a.repository.id.localeCompare(b.repository.id)),
+      };
+      if (!this.database.storeCollection(collection, configuration.revision, claim.epoch))
+        throw new BoardError("refresh_superseded", SUPERSEDED);
+      const outcome = this.outcome(configuration, collection);
+      reporter.finish(
+        "complete",
+        outcome.complete
+          ? "Sources refreshed."
+          : "Sources refreshed with coverage gaps. Check source coverage for details.",
+      );
+      return outcome;
+    } catch (error) {
+      const failure = this.failure(error, signal, bounded);
+      reporter.finish(failure.status, failure.message);
+      throw failure.error;
+    }
+  }
+
+  private async fetchFirst(
+    configuration: SourceConfiguration,
+    reporter: ProgressReporter,
+    bounded: AbortSignal,
+  ): Promise<Set<string> | null> {
+    if (!this.fetcher.enabled(configuration)) return null;
+    reporter.say("Fetching default branches.");
+    const { failed, skipped } = await this.fetcher.fetchAll(
+      configuration.repositories,
+      AbortSignal.any([bounded, AbortSignal.timeout(FETCH_TIMEOUT)]),
+    );
+    bounded.throwIfAborted();
+    reporter.say("Collecting Git history.");
+    return new Set([...failed, ...skipped]);
+  }
+
+  private async gather(
+    configuration: SourceConfiguration,
+    reporter: ProgressReporter,
+    bounded: AbortSignal,
+    window: { since: string; until: string },
+    probes: Probes | undefined,
+    unfetched: Set<string> | null,
+  ): Promise<GitCollectionResult[]> {
+    const prior = probes ? this.database.workspace().collection : null;
+    const before = (id: string) =>
+      prior?.configRevision === configuration.revision
+        ? prior.git.find(value => value.repository.id === id)
+        : undefined;
+    const marked = ({ fetchFailed: _, ...result }: GitCollectionResult): GitCollectionResult => {
+      const id = result.repository.id;
+      const failed = unfetched
+        ? unfetched.has(id)
+        : (probes?.get(id)?.fetchFailed ?? before(id)?.fetchFailed ?? false);
+      return failed ? { ...result, fetchFailed: true } : result;
+    };
+    const git: GitCollectionResult[] = [];
+    const queue: ConfiguredRepository[] = [];
+    for (const repo of configuration.repositories) {
+      const collected = before(repo.id);
+      const probe = probes?.get(repo.id);
+      if (collected && probe && reusable(collected, probe)) {
+        git.push(
+          marked({
+            ...collected,
+            fetchedAt: probe.fetchedAt,
+            records: collected.records.filter(record => record.timestamp >= window.since),
+          }),
+        );
+        reporter.progress.git.completedRepositories += 1;
+      } else queue.push(repo);
+    }
+    if (reporter.progress.git.completedRepositories) reporter.publish();
+    await Promise.all(
+      Array.from({ length: Math.min(COLLECTIONS_AT_ONCE, queue.length) }, async () => {
+        for (let repo = queue.shift(); repo; repo = queue.shift()) {
+          bounded.throwIfAborted();
+          const probe = probes?.get(repo.id);
+          try {
+            const result = await this.deps.collectGitHistory(repo, { ...window, signal: bounded });
+            git.push(
+              marked(
+                result.revision === null && probe
+                  ? { ...result, fetchedAt: probe.fetchedAt }
+                  : result,
+              ),
+            );
+          } catch {
+            git.push(marked(unreadable(repo)));
+          }
+          reporter.repositoryDone();
+        }
+      }),
+    );
+    return git;
+  }
+
+  private failure(
+    error: unknown,
+    signal: AbortSignal | undefined,
+    bounded: AbortSignal,
+  ): { status: RefreshProgress["status"]; message: string; error: BoardError } {
+    const status = signal?.aborted ? "cancelled" : "failed";
+    if (error instanceof BoardError) {
+      const message =
+        error.code === "refresh_superseded"
+          ? "Refresh was superseded by newer source settings or another refresh."
+          : this.stopMessage(signal, bounded);
+      return { status, message, error };
+    }
+    const described = describeError(error);
+    const message = this.stopMessage(signal, bounded);
+    if (described.code === "store_busy")
+      return { status, message, error: new BoardError(described.code, described.message) };
+    const stopped = signal?.aborted || bounded.aborted;
+    return {
+      status,
+      message,
+      error: stopped
+        ? new BoardError(
+            "refresh_cancelled",
+            "Source refresh was cancelled or timed out. Previous Git evidence remains available.",
+          )
+        : new BoardError(
+            "refresh_failed",
+            "Source refresh could not finish. Previous Git evidence remains available. Refresh again.",
+          ),
+    };
+  }
+
+  private stopMessage(signal: AbortSignal | undefined, bounded: AbortSignal): string {
+    if (signal?.aborted)
+      return "Source refresh was cancelled. Previous Git evidence remains available.";
+    if (bounded.aborted)
+      return "Source refresh timed out. Previous Git evidence remains available.";
+    return "Source refresh could not finish. Check source coverage and retry.";
+  }
+
+  private outcome(
+    configuration: SourceConfiguration,
+    collection: CollectedWorkspace,
+  ): RefreshResult {
+    const complete = projectCoverage(configuration.repositories, collection).every(
+      repo => repo.historyComplete && repo.linesComplete,
+    );
+    const notFetched = collection.git.filter(git => git.fetchFailed).map(git => git.repository.id);
+    const note = complete
+      ? "Git history collection completed."
+      : "Collection completed with coverage gaps; inspect the board's repository coverage.";
+    return {
+      collectionId: collection.id,
+      collectedAt: collection.generatedAt,
+      configurationRevision: configuration.revision,
+      repositoryCount: configuration.repositories.length,
+      complete,
+      notFetched,
+      note: notFetched.length
+        ? `${note} ${notFetched.length} of ${configuration.repositories.length} default branches could not be fetched, so those clones show their last fetched history.`
+        : note,
+    };
+  }
+
+  private async follow(
+    runId: string,
+    configuration: SourceConfiguration,
+    listeners: Set<ProgressListener>,
+    signal?: AbortSignal,
+  ): Promise<RefreshResult> {
+    let heard = "";
+    for (;;) {
+      const progress = this.database.progressOf(runId);
+      if (!progress) throw new BoardError("refresh_superseded", SUPERSEDED);
+      const state = `${progress.status}:${progress.git.completedRepositories}`;
+      if (state !== heard) {
+        heard = state;
+        notify(listeners, progress);
+      }
+      if (progress.status === "complete") {
+        const workspace = this.database.workspace();
+        if (!workspace.collection || workspace.configuration.revision !== configuration.revision)
+          throw new BoardError("refresh_superseded", SUPERSEDED);
+        return { ...this.outcome(configuration, workspace.collection), joined: true };
+      }
+      if (progress.status !== "running")
+        throw new BoardError(
+          "refresh_failed",
+          `A refresh running in another BigBoard process did not finish. ${progress.message}`,
+        );
+      if (signal?.aborted)
+        throw new BoardError(
+          "refresh_cancelled",
+          "Stopped waiting for a refresh running in another BigBoard process. That refresh continues.",
+        );
+      await new Promise(resolve => setTimeout(resolve, FOLLOW_INTERVAL));
+    }
+  }
+}

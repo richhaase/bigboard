@@ -1,0 +1,123 @@
+import { z } from "zod";
+import { BoardError } from "../errors";
+import type {
+  ActivityRecord,
+  CollectedWorkspace,
+  RefreshProgress,
+  SourceConfiguration,
+} from "../shared";
+
+const repository = z.object({
+  id: z.string(),
+  path: z.string(),
+  remote: z.string(),
+  defaultBranch: z.string(),
+});
+
+const configuration = z.object({
+  revision: z.number().int().nonnegative(),
+  repositories: z.array(repository),
+  fetch: z.literal(false).optional(),
+});
+
+const collected = z.object({
+  repository,
+  revision: z.string().nullable(),
+  ref: z.string(),
+  shallow: z.boolean(),
+  partial: z.boolean(),
+  complete: z.boolean(),
+  linesComplete: z.boolean(),
+  records: z.custom<ActivityRecord[]>(
+    value => Array.isArray(value) && value.every(record => typeof record?.timestamp === "string"),
+  ),
+  error: z.string().nullable(),
+  fetchedAt: z.string().nullable().optional(),
+  fetchFailed: z.boolean().optional(),
+});
+
+const collection = z.object({
+  id: z.string(),
+  configRevision: z.number().int().nonnegative(),
+  generatedAt: z.string(),
+  since: z.string(),
+  until: z.string(),
+  git: z.array(collected),
+});
+
+const progress = z.object({
+  id: z.string(),
+  status: z.enum(["running", "complete", "failed", "cancelled"]),
+  startedAt: z.string(),
+  updatedAt: z.string(),
+  finishedAt: z.string().nullable(),
+  git: z.object({
+    completedRepositories: z.number().int().nonnegative(),
+    totalRepositories: z.number().int().nonnegative(),
+  }),
+  message: z.string(),
+});
+
+const savedBoard = z.object({
+  version: z.union([z.literal(1), z.literal(2)]),
+  boardId: z.string(),
+  revision: z.number().int().positive(),
+  updatedAt: z.string().refine(value => Number.isFinite(Date.parse(value))),
+  query: z.record(z.string(), z.unknown()),
+});
+
+export type StoredBoard = z.infer<typeof savedBoard>;
+
+function read<T>(schema: z.ZodType<T>, text: unknown, failure: () => BoardError): T {
+  try {
+    return schema.parse(JSON.parse(String(text)));
+  } catch {
+    throw failure();
+  }
+}
+
+export function readConfiguration(text: unknown): SourceConfiguration {
+  return read<SourceConfiguration>(
+    configuration,
+    text,
+    () =>
+      new BoardError(
+        "configuration_unreadable",
+        "The saved source settings could not be read. Configure sources again to replace them.",
+      ),
+  );
+}
+
+export function readCollection(text: unknown): CollectedWorkspace {
+  return read<CollectedWorkspace>(
+    collection,
+    text,
+    () =>
+      new BoardError(
+        "collection_unreadable",
+        "The collected evidence could not be read. Reconfigure sources to rebuild it.",
+      ),
+  );
+}
+
+export function readProgress(text: unknown): RefreshProgress | null {
+  try {
+    const value: unknown = JSON.parse(String(text));
+    if (value && typeof value === "object" && "github" in value) return null;
+    return progress.parse(value);
+  } catch {
+    return null;
+  }
+}
+
+export function readBoard(text: unknown): StoredBoard {
+  return read(
+    savedBoard,
+    text,
+    () =>
+      new BoardError(
+        "board_unreadable",
+        "The saved board could not be read. Create a new board to continue.",
+      ),
+  );
+}

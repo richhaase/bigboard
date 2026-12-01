@@ -1,33 +1,6 @@
-# Binaries
-*.exe
-*.exe~
-*.dll
-*.so
-*.dylib
-*.test
-
-# Coverage
-*.out
-coverage.*
-*.coverprofile
-profile.cov
-
-# Env
+/node_modules/
+/coverage/
+*.log
 .env
-
-# Build output
-bin/
-dist/
-
-# Editor
+.DS_Store
 .claude/settings.local.json
-
-# Swift and Xcode build products
-/.build/
-/build/
-/.swiftpm/
-
-/Config/Development.local.xcconfig
-
-xcuserdata/
-*.xcuserstate

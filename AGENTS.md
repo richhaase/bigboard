@@ -1,56 +1,115 @@
-# Bigboard
+# BigBoard
 
-## Archived repository
+This repository owns the `bigboard` program: the terminal commands, the MCP
+server and its panel, and the `bigboard-explore` and `bigboard-configure`
+skills. The earlier native macOS app is in the history at tag `v3.2.1`. See
+the [guide](README.md) for data semantics and the desktop-host verification
+checklist. Check every statement in the README, the skills, the usage text,
+and the tool descriptions against the code when behaviour changes.
 
-Future BigBoard development lives in the
-[BigBoard plugin in toolshed](https://github.com/richhaase/toolshed/tree/main/plugins/bigboard).
-This repository is an archived record of the native macOS app. Make future
-BigBoard changes in toolshed; the instructions below describe the archived code.
+## Development and distribution
 
-Native Swift 6 app for macOS 26 Tahoe or later, using SwiftUI, AppKit, and Charts.
+- Run Node commands here with `fnm exec` using `.node-version`.
+- Keep `package.json` and the lockfile version in step.
+- Rebuild and commit `bundle/server.cjs`, `bundle/board.html`, and bundled
+  third-party licenses. Running the program requires no compiler, dependency
+  download, or install script.
+- Run `fnm exec npm run check` to typecheck, lint, build, and test the bundled
+  stdio server, terminal commands, and rendered app. Biome formats and lints;
+  run `fnm exec npm run format` before committing. Lint warnings mark known
+  debt to remove, never to add to; do not silence a rule with a comment. Record actual desktop-host
+  verification separately from protocol and rendered-bridge tests; claim a
+  rendered host outcome only when observed.
+- `bigboard mcp` is the MCP server. The terminal commands print the matching
+  tool's structured result with `--json`. In the terminal only `refresh`
+  changes collected data; source and board settings stay with the MCP tools.
+- `bigboard install` copies the skills to `$XDG_DATA_HOME/bigboard/skills`,
+  links them into `~/.claude/skills` and `~/.agents/skills`, and registers
+  `bigboard mcp` through `claude mcp add` and `codex mcp add` with an absolute
+  command. It never replaces a skill folder it did not link, and copies
+  `assets/icon.png` into each installed skill, which is where the skills'
+  `./assets/icon.png` resolves. A wrapper names itself with an absolute
+  `BIGBOARD_COMMAND`, registered as `<wrapper> mcp`. Skills call MCP tools and
+  do not shell out to the terminal commands. Test it only against temporary
+  home folders.
+- Nothing puts a `bigboard` command on `PATH` yet; from a checkout it is
+  `node bundle/server.cjs`. Keep the README honest about that until a package
+  provides the command.
+- Keep the skill names `bigboard-explore` and `bigboard-configure`, each equal
+  to its folder name, without custom title overrides.
+- The store records a schema version in SQLite's `user_version`. Raise
+  `SCHEMA_VERSION` whenever the stored shape changes, so older copies stop
+  instead of writing a shape they do not understand.
+- Keep the packaged icon embedded in the MCP app and server metadata.
+  Metadata support alone does not prove desktop rendering.
 
 ## Layout
 
-- `Bigboard.xcodeproj`: app target and development/release schemes.
-- `Package.swift`: application library and test targets.
-- `Sources/BigboardApp`: interface, navigation, and workspace orchestration.
-- `Sources/BigboardCLI`: the `bigboard` command, dispatched from the app executable.
-- `Sources/BigboardCore`: GitHub, authentication, Git history, analysis, and storage.
-- `Tests`: native tests; `scripts`: app packaging and release checks.
+- `src/main.ts` dispatches commands; `src/cli.ts` runs the terminal ones and
+  `src/mcp.ts` with `src/server.ts` the MCP server.
+- `src/board-store.ts` is the one entry point to stored state. It delegates to
+  `src/store` (SQLite, schema version, saved boards, and validation of stored
+  JSON), `src/sources/settings.ts` (the repository selection),
+  `src/refresh` (fetching, collection, progress, and the open-time freshness
+  rules), and `src/sources/git.ts` (every Git command).
+- `src/projection.ts` and `src/calendar.ts` turn collected history into
+  boards and are shared with the panel in `src/ui`.
+- In `src/ui`, `controller.ts` owns all panel state, `view-model.ts` derives
+  what the screen needs from it, `format.ts` holds pure text helpers, and
+  `components/` holds one file per screen region. `BoardView.tsx` only
+  composes them.
+- Stored JSON is parsed through `src/store/schemas.ts`. An unreadable row
+  raises a named error that says how to recover; never cast a stored value.
 
-## Working rules
+## Data and access
 
-- Follow native macOS conventions and preserve independent board state. Repository
-  filters only affect viewing; Settings controls saved collection choices.
-- Use atomic storage under the XDG base directories: one settings file in
-  `$XDG_CONFIG_HOME/bigboard` and rebuildable history in `$XDG_CACHE_HOME/bigboard`
-  (`bigboard-dev` for Bigboard Dev). GitHub API access comes only from the
-  GitHub CLI (`gh auth token`); Bigboard stores no credentials. History comes from
-  the user's own clones, fetched with the user's own Git setup: only fetch into
-  `refs/remotes/<remote>/<default branch>`, never prompt, and never write
-  branches, the index, the working tree, or config, or run gc or other
-  maintenance in them.
-- Preserve cancellation, access checks, identity rules, and honest stale/partial
-  coverage. Update affected projections and tests when changing data models.
-- Do not add source comments unless requested. Keep signing settings and
-  tokens out of source control and tool output.
-- Verify UI changes in the actual running build before reporting them complete.
-  Use Bigboard Dev for local testing. Do not run multiple production-identity
-  builds concurrently; they share data.
-
-## Checks
-
-Requires Xcode 26 or later, a usable Git installation, and a signed-in GitHub CLI.
-Override `DEVELOPER_DIR` for Swift builds when needed.
-
-```sh
-make test
-make check
-make build
-```
-
-`make dev` builds and launches `build/Bigboard Dev.app` with separate data.
-`make build` produces `build/Bigboard.app`. See the
-[development guide](docs/development.md) for setup, verification, and release
-credentials, and the [user reference](docs/reference.md) for behavior.
-Publish only when requested, using the tag-triggered release workflow.
+- Preserve the existing `bigboard-mcp-app` state directory under
+  `$XDG_STATE_HOME` or `~/.local/state`; updating the program must not reset saved
+  sources, collected evidence, or boards. `BIGBOARD_STATE_DIR` supports isolated
+  tests. Native app state is separate.
+- Activity and People share a board's repository and date filters. Each board
+  has its own saved filters. All boards use the same configured source
+  repositories. Native repository selection import is read-only.
+- Git collection reads existing clones and remote-tracking default branches.
+  Fetch only a clone's default branch into
+  `refs/remotes/<remote>/<default branch>`, with the user's own Git setup and
+  without prompting. Never write local branches, tags, the index, the working
+  tree, or Git config, and never run gc or other maintenance. A failed fetch
+  keeps the last fetched history and is reported, never hidden. Treat a
+  clone's own configuration and hooks as untrusted: run no hooks, refuse to
+  fetch when repository-level configuration sets an SSH or askpass command,
+  credentials, proxies, URL rewrites, a bundle URI, or `http.*`, `ssh.*`, or
+  `protocol.*` options, and test each such case. Override, do not refuse,
+  settings that are common and harmless once overridden, such as a hooks
+  path. Tests must not
+  reach the network: use `BIGBOARD_FETCH=0`, a fake, or a local remote.
+- Tests load `tests/helpers/environment.ts` first. It clears `BIGBOARD_*`,
+  `XDG_*`, and `GIT_*` variables, ignores the machine's Git configuration, and
+  points SSH at a command that fails, so a test cannot depend on the machine
+  or reach the network. Do not make a test pass by returning early; use
+  `t.skip` with a reason. Give boolean assertions a message that shows why.
+- Periods and intervals are calendar days in the machine's time zone, computed
+  in `src/calendar.ts`; the zone travels with the workspace so the server and
+  the panel agree. Tests run with `TZ=UTC` and name another zone explicitly.
+- Keep board calculations in `src/projection.ts`, shared by the server and the
+  panel's embedded-history fallback, so both produce the same results. Never
+  embed clone paths or file lists in the panel page. Anything computed from
+  file paths, such as most-changed areas, therefore comes from a server tool
+  and is absent in the embedded-history fallback.
+- Preserve cancellation, contributor identity rules, honest
+  stale or partial coverage, and snapshot-bound evidence paging. Update affected
+  projections and tests when changing data models.
+- Source refreshes are manual, except that `open_board` fetches clones not
+  fetched within `FETCH_INTERVAL_MINUTES`, collects the clones whose tracking
+  branch or fetch time changed since the last collection before it returns,
+  and starts a background collection when nothing is collected or the
+  collection is over `AUTO_REFRESH_HOURS` old. `BIGBOARD_AUTO_REFRESH=0` turns
+  that off, and opening also skips both within ten minutes of a refresh that
+  failed or was cancelled. Every refresh fetches every clone first, except the
+  open-time collection, which fetched only the clones that were due. A
+  refresh that joins one already running reflects what that one fetched. The `fetch: false` source setting or
+  `BIGBOARD_FETCH=0` turns fetching off. Bind selected intervals and people to the
+  board's current snapshot when querying evidence.
+- Chart fills for added and removed lines use the `--added` and `--removed`
+  tokens, a pair checked for color-vision separation in both themes. Keep the
+  green and red tokens for signed text only.

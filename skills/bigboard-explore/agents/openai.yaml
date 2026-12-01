@@ -1,0 +1,5 @@
+interface:
+  icon_small: "./assets/icon.png"
+  icon_large: "./assets/icon.png"
+  short_description: "Open and explore BigBoard activity"
+  default_prompt: "Use $bigboard-explore to show me recent activity in BigBoard."
