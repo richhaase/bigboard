@@ -1,0 +1,479 @@
+import type { RefreshResult } from "../board-store";
+import { zoneLabel } from "../calendar";
+import type { DoctorReport, InstallReport, Registration, SkillLink } from "../install";
+import type {
+  ActivityDigest,
+  BoardMetric,
+  BoardSnapshot,
+  PeopleResult,
+  SourceConfiguration,
+} from "../shared";
+import {
+  ago,
+  bar,
+  homeRelative,
+  number,
+  pad,
+  paint,
+  plural,
+  type Screen,
+  short,
+  sparkline,
+  table,
+  truncate,
+  visibleLength,
+} from "./style";
+
+const BAR_WIDTH = 16;
+const MOST_ROWS_AS_BARS = 14;
+
+type Scope = BoardSnapshot["scope"];
+type Coverage = BoardSnapshot["coverage"];
+
+function day(instant: string, timezone: string): string {
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: timezone,
+    month: "short",
+    day: "numeric",
+  }).format(new Date(instant));
+}
+
+function weekday(instant: string, timezone: string): string {
+  return new Intl.DateTimeFormat("en-US", { timeZone: timezone, weekday: "short" }).format(
+    new Date(instant),
+  );
+}
+
+function hour(instant: string, timezone: string): string {
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: timezone,
+    hour: "numeric",
+    hour12: true,
+  }).format(new Date(instant));
+}
+
+function period(days: number): string {
+  return days === 1 ? "last 24 hours" : `last ${days} days`;
+}
+
+function heading(screen: Screen, title: string, detail = ""): string {
+  return `${paint(screen, title, "bold")}${detail ? paint(screen, `  ${detail}`, "dim") : ""}`;
+}
+
+function titleLines(
+  screen: Screen,
+  scope: Scope,
+  days: number,
+  repository: string,
+  collectedAt: string | null,
+  suffix = "",
+): string[] {
+  const where = repository === "all" ? "all repositories" : repository;
+  const range = `${day(scope.since, scope.timezone)} – ${day(scope.until, scope.timezone)} ${zoneLabel(scope.until, scope.timezone)}`;
+  const collected = collectedAt
+    ? `collected ${ago(collectedAt, screen.now)}`
+    : "nothing collected yet";
+  return [
+    `${paint(screen, "BigBoard", "bold", "cyan")}  ${paint(screen, `${period(days)} · ${where}${suffix}`, "bold")}`,
+    paint(screen, `${range} · ${collected}`, "dim"),
+  ];
+}
+
+function change(screen: Screen, current: number, previous: number | null | undefined): string {
+  if (previous === null || previous === undefined) return "";
+  const difference = current - previous;
+  if (difference === 0) return paint(screen, "±0", "dim");
+  return difference > 0
+    ? paint(screen, `▲ ${short(difference)}`, "green")
+    : paint(screen, `▼ ${short(-difference)}`, "red");
+}
+
+function lines(screen: Screen, additions: number, deletions: number): string {
+  return `${paint(screen, `+${short(additions)}`, "green")} ${paint(screen, `−${short(deletions)}`, "red")}`;
+}
+
+function wrapped(screen: Screen, items: string[]): string[] {
+  const separator = "  ·  ";
+  const rows: string[][] = [[]];
+  let used = 2;
+  for (const item of items) {
+    const length = visibleLength(item);
+    const current = rows[rows.length - 1];
+    if (current.length && used + separator.length + length > screen.width) {
+      rows.push([item]);
+      used = 2 + length;
+    } else {
+      used += (current.length ? separator.length : 0) + length;
+      current.push(item);
+    }
+  }
+  return rows.map(row => `  ${row.join(paint(screen, separator, "dim"))}`);
+}
+
+function coverageNotes(screen: Screen, coverage: Coverage, collectedAt: string | null): string[] {
+  if (!collectedAt) return [paint(screen, coverage.note, "yellow")];
+  const notes: string[] = [];
+  const unfetched = coverage.repositories
+    .filter(repo => repo.fetchFailed)
+    .map(repo => repo.repository);
+  if (unfetched.length)
+    notes.push(
+      paint(
+        screen,
+        `! ${plural(unfetched.length, "clone")} could not be fetched and may be behind: ${unfetched.join(", ")}`,
+        "yellow",
+      ),
+    );
+  const incomplete = coverage.repositories
+    .filter(repo => !repo.historyComplete)
+    .map(repo => repo.repository);
+  if (incomplete.length)
+    notes.push(
+      paint(
+        screen,
+        `! History is incomplete for ${incomplete.join(", ")}; counts are lower bounds.`,
+        "yellow",
+      ),
+    );
+  const partial = coverage.repositories.filter(
+    repo => repo.historyComplete && !repo.linesComplete,
+  ).length;
+  if (partial)
+    notes.push(
+      paint(
+        screen,
+        `${plural(partial, "repository", "repositories")} ${partial === 1 ? "has" : "have"} commits with unknown line counts, so line totals are lower bounds.`,
+        "dim",
+      ),
+    );
+  return notes;
+}
+
+function activityLines(screen: Screen, digest: ActivityDigest): string[] {
+  const { activity, interval, scope } = digest;
+  if (!activity.length) return [];
+  const maximum = Math.max(0, ...activity.map(item => item.commits));
+  const label = (start: string) =>
+    interval === "hour"
+      ? hour(start, scope.timezone)
+      : interval === "day"
+        ? `${weekday(start, scope.timezone)} ${day(start, scope.timezone)}`
+        : `week of ${day(start, scope.timezone)}`;
+  if (activity.length > MOST_ROWS_AS_BARS) {
+    const peak = activity.reduce((best, item) => (item.commits > best.commits ? item : best));
+    return [
+      heading(screen, "Activity", `commits per ${interval}`),
+      `  ${paint(screen, day(activity[0].start, scope.timezone), "dim")} ${paint(screen, sparkline(activity.map(item => item.commits)), "cyan")} ${paint(screen, day(activity[activity.length - 1].start, scope.timezone), "dim")}`,
+      paint(screen, `  busiest ${label(peak.start)} with ${plural(peak.commits, "commit")}`, "dim"),
+    ];
+  }
+  const width = Math.max(10, Math.min(40, screen.width - 30));
+  const rows = activity.map(item => [
+    paint(screen, label(item.start), "dim"),
+    paint(screen, pad(bar(item.commits, maximum, width), width), "cyan"),
+    number(item.commits),
+  ]);
+  return [
+    heading(screen, "Activity", `commits per ${interval}`),
+    ...table(rows, [{}, {}, { align: "right" }], screen),
+  ];
+}
+
+export function renderSummary(digest: ActivityDigest, screen: Screen, commits = false): string {
+  const { totals, scope, query } = digest;
+  const out = titleLines(screen, scope, query.days, query.repository, digest.collectedAt);
+  if (!digest.collectedAt)
+    return [...out, "", ...coverageNotes(screen, digest.coverage, null)].join("\n");
+  const active = digest.repositories.length + digest.otherRepositories;
+  const configured = digest.coverage.repositories.length;
+  const stats = [
+    `${paint(screen, number(totals.commits), "bold")} ${totals.commits === 1 ? "commit" : "commits"} ${change(screen, totals.commits, totals.previousCommits)}`.trimEnd(),
+    `${lines(screen, totals.additions, totals.deletions)} lines`,
+    `${paint(screen, number(digest.contributors.total), "bold")} ${digest.contributors.total === 1 ? "contributor" : "contributors"}${digest.contributors.new ? paint(screen, ` (${digest.contributors.new} new)`, "dim") : ""}`,
+    `${paint(screen, number(active), "bold")} of ${plural(configured, "repository", "repositories")} active`,
+  ];
+  out.push("", ...wrapped(screen, stats));
+  if (query.compare && totals.previousCommits === null)
+    out.push(
+      paint(
+        screen,
+        "  The previous period is not fully collected, so no comparison is shown.",
+        "dim",
+      ),
+    );
+  const chart = activityLines(screen, digest);
+  if (chart.length) out.push("", ...chart);
+
+  if (digest.repositories.length) {
+    const maximum = Math.max(...digest.repositories.map(repo => repo.commits));
+    const rows = digest.repositories.map(repo => [
+      repo.repository,
+      paint(screen, pad(bar(repo.commits, maximum, BAR_WIDTH), BAR_WIDTH), "cyan"),
+      number(repo.commits),
+      change(screen, repo.commits, repo.previousCommits),
+      lines(screen, repo.additions, repo.deletions),
+      paint(screen, plural(repo.people, "person", "people"), "dim"),
+    ]);
+    out.push("", heading(screen, "Repositories", "commits · change · lines · contributors"));
+    out.push(...table(rows, [{ shrink: true }, {}, { align: "right" }, {}, {}, {}], screen));
+    if (commits)
+      for (const repo of digest.repositories) {
+        if (!repo.recent.length) continue;
+        out.push("", paint(screen, `  ${repo.repository}`, "bold"));
+        out.push(
+          ...table(
+            repo.recent.map(commit => [
+              paint(screen, day(commit.timestamp, scope.timezone), "dim"),
+              paint(screen, commit.sha.slice(0, 7), "yellow"),
+              commit.subject,
+              paint(screen, commit.contributor, "dim"),
+            ]),
+            [{}, {}, { shrink: true }, {}],
+            screen,
+            4,
+          ),
+        );
+      }
+    if (digest.otherRepositories)
+      out.push(
+        paint(
+          screen,
+          `  and ${plural(digest.otherRepositories, "more repository", "more repositories")}`,
+          "dim",
+        ),
+      );
+  }
+
+  if (digest.people.length) {
+    const maximum = Math.max(...digest.people.map(person => person.commits));
+    const rows = digest.people.map(person => [
+      `${person.name}${person.newInPeriod ? " (new)" : ""}`,
+      paint(screen, pad(bar(person.commits, maximum, BAR_WIDTH), BAR_WIDTH), "cyan"),
+      number(person.commits),
+      change(screen, person.commits, person.previousCommits),
+      lines(screen, person.additions, person.deletions),
+    ]);
+    out.push("", heading(screen, "People", "commits · change · lines"));
+    out.push(...table(rows, [{ shrink: true }, {}, { align: "right" }, {}, {}], screen));
+    if (digest.otherPeople)
+      out.push(paint(screen, `  and ${plural(digest.otherPeople, "more contributor")}`, "dim"));
+  }
+
+  if (digest.areas.length) {
+    const maximum = Math.max(...digest.areas.map(area => area.commits));
+    const rows = digest.areas.map(area => [
+      `${query.repository === "all" ? `${area.repository.split("/")[1] ?? area.repository} ` : ""}${area.area}`,
+      paint(screen, pad(bar(area.commits, maximum, BAR_WIDTH), BAR_WIDTH), "cyan"),
+      number(area.commits),
+      lines(screen, area.additions, area.deletions),
+    ]);
+    out.push("", heading(screen, "Most-changed areas", "commits · lines"));
+    out.push(...table(rows, [{ shrink: true }, {}, { align: "right" }, {}], screen));
+  }
+
+  const notes = coverageNotes(screen, digest.coverage, digest.collectedAt);
+  if (notes.length) out.push("", ...notes.map(note => truncate(note, 400)));
+  return out.join("\n");
+}
+
+export function renderPeople(people: PeopleResult, sort: BoardMetric, screen: Screen): string {
+  const { query, scope } = people;
+  const out = titleLines(
+    screen,
+    scope,
+    query.days,
+    query.repository,
+    scope.until,
+    ` · people by ${sort === "lines" ? "lines changed" : "commits"}`,
+  );
+  if (!people.people.length)
+    return [...out, "", paint(screen, "  No contributors in this period.", "dim")].join("\n");
+  const value = (person: PeopleResult["people"][number]) =>
+    sort === "lines" ? person.additions + person.deletions : person.commits;
+  const maximum = Math.max(...people.people.map(value));
+  const rows = people.people.map((person, index) => [
+    paint(screen, `${index + 1}`, "dim"),
+    `${person.name}${person.newInPeriod ? " (new)" : ""}`,
+    paint(screen, pad(bar(value(person), maximum, BAR_WIDTH), BAR_WIDTH), "cyan"),
+    number(person.commits),
+    change(screen, person.commits, person.previousCommits),
+    lines(screen, person.additions, person.deletions),
+    paint(screen, plural(person.repositories.length, "repo"), "dim"),
+  ]);
+  out.push("", heading(screen, "Contributors", "commits · change · lines · repositories"));
+  out.push(
+    ...table(
+      rows,
+      [{ align: "right" }, { shrink: true }, {}, { align: "right" }, {}, {}, {}],
+      screen,
+    ),
+  );
+  if (people.totalPeople > people.people.length)
+    out.push(
+      paint(
+        screen,
+        `  and ${plural(people.totalPeople - people.people.length, "more contributor")}`,
+        "dim",
+      ),
+    );
+  const notes = coverageNotes(screen, people.coverage, scope.until);
+  if (notes.length) out.push("", ...notes);
+  return out.join("\n");
+}
+
+export function renderSources(
+  sources: SourceConfiguration,
+  board: BoardSnapshot,
+  screen: Screen,
+): string {
+  const count = sources.repositories.length;
+  const out = [
+    `${paint(screen, "BigBoard", "bold", "cyan")}  ${paint(screen, plural(count, "source"), "bold")}`,
+    paint(
+      screen,
+      `${board.collectedAt ? `collected ${ago(board.collectedAt, screen.now)}` : "nothing collected yet"} · ${sources.fetch === false ? "fetching is off" : "fetches each default branch on open and refresh"}`,
+      "dim",
+    ),
+  ];
+  if (!count)
+    return [
+      ...out,
+      "",
+      paint(screen, "  No repositories are configured. Ask your agent to set up BigBoard.", "dim"),
+    ].join("\n");
+  const rows = sources.repositories.map(repo => {
+    const coverage = board.coverage.repositories.find(value => value.repository === repo.id);
+    const state = coverage?.fetchFailed
+      ? paint(screen, "✗ fetch failed", "red")
+      : coverage?.errors.length && !coverage.historyComplete
+        ? paint(screen, "! incomplete", "yellow")
+        : coverage?.revision
+          ? paint(screen, "✓", "green")
+          : paint(screen, "· not collected", "dim");
+    return [
+      repo.id,
+      paint(screen, `${repo.remote}/${repo.defaultBranch}`, "dim"),
+      coverage?.fetchedAt
+        ? `fetched ${ago(coverage.fetchedAt, screen.now)}`
+        : paint(screen, "no fetch recorded", "dim"),
+      state,
+      homeRelative(repo.path),
+    ];
+  });
+  out.push("", ...table(rows, [{}, {}, {}, {}, { shrink: true }], screen));
+  return out.join("\n");
+}
+
+export function renderRefresh(result: RefreshResult, screen: Screen): string {
+  const mark =
+    result.notFetched.length || !result.complete
+      ? paint(screen, "!", "yellow")
+      : paint(screen, "✓", "green");
+  const out = [
+    `${mark} Collected ${plural(result.repositoryCount, "repository", "repositories")}${result.joined ? paint(screen, " (joined a refresh already running)", "dim") : ""}`,
+  ];
+  if (!result.complete)
+    out.push(
+      paint(
+        screen,
+        "  Some history or line counts are incomplete; run `bigboard sources` for details.",
+        "yellow",
+      ),
+    );
+  if (result.notFetched.length)
+    out.push(
+      paint(
+        screen,
+        `  Not fetched, showing last fetched history: ${result.notFetched.join(", ")}`,
+        "yellow",
+      ),
+    );
+  return out.join("\n");
+}
+
+function linkLine(screen: Screen, link: SkillLink): string {
+  const path = homeRelative(link.path);
+  if (link.state === "linked")
+    return `    ${paint(screen, "✓", "green")} ${paint(screen, path, "dim")}`;
+  if (link.state === "missing")
+    return `    ${paint(screen, "·", "dim")} ${paint(screen, `${path}  not linked`, "dim")}`;
+  return `    ${paint(screen, "✗", "red")} ${path}  ${paint(screen, "something else is already there; left as it is", "red")}`;
+}
+
+const SERVER_TEXT: Record<
+  Registration["state"],
+  [mark: string, tone: "green" | "red" | "yellow" | "dim", text: string]
+> = {
+  registered: ["✓", "green", "registered"],
+  registered_elsewhere: [
+    "!",
+    "yellow",
+    "registered with a different command; run `bigboard install`",
+  ],
+  plugin: ["!", "yellow", "a plugin provides this server; remove it, then run `bigboard install`"],
+  not_registered: ["·", "dim", "not registered; run `bigboard install`"],
+  not_installed: ["·", "dim", "not installed, skipped"],
+  failed: ["✗", "red", "could not be registered"],
+};
+
+function serverLines(screen: Screen, servers: Registration[]): string[] {
+  return servers.map(server => {
+    const [mark, tone, text] = SERVER_TEXT[server.state];
+    return `  ${paint(screen, mark, tone)} ${pad(server.harness, 7)} ${paint(screen, `${text}${server.detail ? ` (${server.detail})` : ""}`, tone === "green" ? "dim" : tone)}`;
+  });
+}
+
+function storeLine(screen: Screen, store: DoctorReport["store"]): string {
+  const path = paint(screen, homeRelative(store.path), "dim");
+  if (store.schemaVersion === null)
+    return `  ${paint(screen, "·", "dim")} Store   not created yet  ${path}`;
+  if (store.schemaVersion > store.supportedSchemaVersion)
+    return `  ${paint(screen, "✗", "red")} Store   schema ${store.schemaVersion} is newer than this copy reads (${store.supportedSchemaVersion}); update BigBoard  ${path}`;
+  const schema =
+    store.schemaVersion === 0 ? "no schema version yet" : `schema ${store.schemaVersion}`;
+  return `  ${paint(screen, "✓", "green")} Store   ${schema}  ${path}`;
+}
+
+export function renderDoctor(report: DoctorReport, screen: Screen): string {
+  const installed = report.skills.installed.length;
+  return [
+    `${paint(screen, "BigBoard", "bold", "cyan")} ${paint(screen, report.version, "bold")}`,
+    "",
+    storeLine(screen, report.store),
+    `  ${installed ? paint(screen, "✓", "green") : paint(screen, "·", "dim")} Skills  ${installed ? report.skills.installed.join(", ") : "none installed; run `bigboard install`"}`,
+    ...report.skills.links.map(link => linkLine(screen, link)),
+    "",
+    heading(screen, "MCP server", report.command.map(homeRelative).join(" ")),
+    ...serverLines(screen, report.servers),
+  ].join("\n");
+}
+
+export function renderInstall(report: InstallReport, screen: Screen): string {
+  return [
+    `${paint(screen, "BigBoard", "bold", "cyan")} ${paint(screen, report.version, "bold")}  ${report.ok ? paint(screen, "installed", "green") : paint(screen, "could not finish installing", "red")}`,
+    "",
+    `  ${paint(screen, "✓", "green")} Skills  ${report.skills.names.join(", ")}  ${paint(screen, homeRelative(report.skills.directory), "dim")}`,
+    ...(report.skills.links.length
+      ? report.skills.links.map(link => linkLine(screen, link))
+      : [paint(screen, "    no harness skill folders found", "dim")]),
+    "",
+    heading(screen, "MCP server", report.command.map(homeRelative).join(" ")),
+    ...serverLines(screen, report.servers),
+    "",
+    paint(screen, "Start a new chat in each harness to pick up the changes.", "dim"),
+  ].join("\n");
+}
+
+export function renderProgress(
+  completed: number,
+  total: number,
+  message: string,
+  screen: Screen,
+): string {
+  const width = 20;
+  return `${paint(screen, pad(bar(completed, Math.max(1, total), width), width, "left"), "cyan")} ${completed}/${total}  ${paint(screen, message, "dim")}`;
+}
+
+export function renderError(command: string, message: string, screen: Screen): string {
+  return `${paint(screen, `bigboard ${command}:`, "red", "bold")} ${message}`;
+}

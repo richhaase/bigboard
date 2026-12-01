@@ -617,6 +617,13 @@ export function projectDigest(
     otherPeople: Math.max(0, people.length - 10),
     areas: summarizeAreas(records).areas.slice(0, 10),
     highlights: board.highlights,
+    activity: board.buckets.map(({ start, end, commits, additions, deletions }) => ({
+      start,
+      end,
+      commits,
+      additions,
+      deletions,
+    })),
   };
 }
 

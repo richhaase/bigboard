@@ -1,8 +1,18 @@
 import { parseArgs } from "node:util";
 import { BoardStore } from "./board-store";
 import { describeError } from "./errors";
-import { digestText, peopleListText, refreshText, sourcesText } from "./format";
-import { doctor, doctorText, install, installText } from "./install";
+import { doctor, install } from "./install";
+import {
+  renderDoctor,
+  renderError,
+  renderInstall,
+  renderPeople,
+  renderProgress,
+  renderRefresh,
+  renderSources,
+  renderSummary,
+} from "./terminal/render";
+import { type Screen, screenFor } from "./terminal/style";
 
 export const COMMANDS = ["summary", "people", "sources", "refresh", "install", "doctor"] as const;
 type Command = (typeof COMMANDS)[number];
@@ -20,8 +30,15 @@ function options(command: Command, args: string[]) {
         json: { type: "boolean" },
         ...(period ? { days: { type: "string" }, repo: { type: "string" } } : {}),
         ...(command === "people" ? { lines: { type: "boolean" } } : {}),
+        ...(command === "summary" ? { commits: { type: "boolean" } } : {}),
       },
-    }).values as { json?: boolean; days?: string; repo?: string; lines?: boolean };
+    }).values as {
+      json?: boolean;
+      days?: string;
+      repo?: string;
+      lines?: boolean;
+      commits?: boolean;
+    };
   } catch (error) {
     throw new UsageError(error instanceof Error ? error.message : "The options could not be read.");
   }
@@ -31,52 +48,76 @@ function days(value: string | undefined): number {
   return value === undefined ? 7 : /^\d+$/.test(value) ? Number(value) : Number.NaN;
 }
 
+function reportProgress(json: boolean) {
+  const screen = screenFor(process.stderr);
+  const live = process.stderr.isTTY === true && !json;
+  let checked = -1;
+  let message = "";
+  return {
+    update(completed: number, total: number, text: string) {
+      if (json || (completed <= checked && text === message)) return;
+      const advanced = completed > checked;
+      checked = Math.max(checked, completed);
+      message = text;
+      if (live) process.stderr.write(`\r${renderProgress(checked, total, text, screen)}\u001b[K`);
+      else if (advanced)
+        process.stderr.write(`${text} Git repositories checked ${checked}/${total}.\n`);
+    },
+    done() {
+      if (live && checked >= 0) process.stderr.write("\r\u001b[K");
+    },
+  };
+}
+
 async function execute(
   command: Command,
   args: string[],
   store: BoardStore,
+  screen: Screen,
 ): Promise<{ value: object; text: string }> {
   const flags = options(command, args);
   if (command === "summary") {
     const digest = await store.digest(days(flags.days), flags.repo ?? "all", true);
-    return { value: digest, text: digestText(digest) };
+    return { value: digest, text: renderSummary(digest, screen, flags.commits === true) };
   }
   if (command === "people") {
     const sort = flags.lines ? "lines" : "commits";
     const people = store
       .view({ days: days(flags.days) as 7, repository: flags.repo ?? "all", compare: true })
       .people(sort);
-    return { value: people, text: peopleListText(people, sort) };
+    return { value: people, text: renderPeople(people, sort, screen) };
   }
   if (command === "sources") {
     const sources = store.sources();
-    return {
-      value: sources,
-      text: sourcesText(sources, store.view({ days: 7, repository: "all", compare: false }).board),
-    };
+    const { board } = store.view({ days: 7, repository: "all", compare: false });
+    return { value: sources, text: renderSources(sources, board, screen) };
   }
   if (command === "install") {
     const report = await install();
     if (!report.ok) process.exitCode = 1;
-    return { value: report, text: installText(report) };
+    return { value: report, text: renderInstall(report, screen) };
   }
   if (command === "doctor") {
     const report = await doctor();
-    return { value: report, text: doctorText(report) };
+    return { value: report, text: renderDoctor(report, screen) };
   }
   const stop = new AbortController();
   const interrupt = () => stop.abort();
   process.once("SIGINT", interrupt);
-  let checked = -1;
+  const progress = reportProgress(flags.json === true);
   try {
-    const refreshed = await store.refresh(stop.signal, progress => {
-      if (flags.json || progress.git.completedRepositories <= checked) return;
-      checked = progress.git.completedRepositories;
-      process.stderr.write(
-        `${progress.message} Git repositories checked ${checked}/${progress.git.totalRepositories}.\n`,
-      );
-    });
-    return { value: refreshed, text: refreshText(refreshed) };
+    const refreshed = await store.refresh(stop.signal, update =>
+      progress.update(
+        update.git.completedRepositories,
+        update.git.totalRepositories,
+        update.message,
+      ),
+    );
+    progress.done();
+    return { value: refreshed, text: renderRefresh(refreshed, screen) };
+  } catch (error) {
+    progress.done();
+    throw error;
   } finally {
     process.off("SIGINT", interrupt);
   }
@@ -86,19 +127,20 @@ export async function runCommand(command: Command, args: string[]): Promise<void
   const json = args.includes("--json");
   const store = new BoardStore();
   try {
-    const { value, text } = await execute(command, args, store);
+    const { value, text } = await execute(command, args, store, screenFor(process.stdout));
     process.stdout.write(`${json ? JSON.stringify(value, null, 2) : text}\n`);
   } catch (error) {
+    const screen = screenFor(process.stderr);
     if (error instanceof UsageError) {
       process.stderr.write(
-        `bigboard ${command}: ${error.message}\nRun "bigboard --help" for usage.\n`,
+        `${renderError(command, error.message, screen)}\nRun "bigboard --help" for usage.\n`,
       );
       process.exitCode = 2;
       return;
     }
     const { code, message } = describeError(error);
     if (json) process.stdout.write(`${JSON.stringify({ error: { code, message } }, null, 2)}\n`);
-    else process.stderr.write(`bigboard ${command}: ${message}\n`);
+    else process.stderr.write(`${renderError(command, message, screen)}\n`);
     process.exitCode = 1;
   } finally {
     store.close();

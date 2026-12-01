@@ -6,7 +6,8 @@ const USAGE = `Usage: bigboard <command> [options]
 
 Commands:
   summary    What happened: totals, repositories, contributors, areas, highlights.
-             --days <1-180> (default 7), --repo <id>, --json
+             --days <1-180> (default 7), --repo <id>, --commits to list
+             recent commits, --json
   people     Contributors ranked by commits, or by lines changed with --lines.
              --days <1|7|14|30|90|180> (default 7), --repo <id>, --lines, --json
   sources    Configured clones and when each last recorded a fetch. --json

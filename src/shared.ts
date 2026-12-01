@@ -287,6 +287,7 @@ export interface ActivityDigest {
   otherPeople: number;
   areas: AreaTotal[];
   highlights: BoardHighlight[];
+  activity: { start: string; end: string; commits: number; additions: number; deletions: number }[];
 }
 
 export interface DiscoveredRepository {

@@ -99,7 +99,7 @@ state directory described under [What is stored](#what-is-stored).
 ## Terminal commands
 
 ```sh
-bigboard summary [--days 1-180] [--repo owner/name] [--json]
+bigboard summary [--days 1-180] [--repo owner/name] [--commits] [--json]
 bigboard people [--days 1|7|14|30|90|180] [--repo owner/name] [--lines] [--json]
 bigboard sources [--json]
 bigboard refresh [--json]
@@ -110,13 +110,21 @@ bigboard --version
 bigboard --help
 ```
 
-- `summary` and `people` default to 7 days. `people` ranks by commits, or by
-  lines changed with `--lines`, and shows the first 25 contributors.
+- `summary` and `people` default to 7 days. `summary` shows totals, a chart of
+  commits per interval, and the leading repositories, people, and areas;
+  `--commits` adds recent commits under each repository. `people` ranks by
+  commits, or by lines changed with `--lines`, and shows the first 25
+  contributors.
 - `sources` lists the configured clones and when each last recorded a fetch.
 - `refresh` fetches each clone's default branch, then collects history.
 - `doctor` reports the version, the store and its schema version, the skill
   links, and the registrations, without changing anything.
 - `mcp` runs the MCP server over stdio. Hosts start it; you rarely need to.
+
+Output is laid out for reading: aligned columns, bars, and colour on a
+terminal. Colour is left out when the output is piped, when `NO_COLOR` is
+set, or when `TERM` is `dumb`; `FORCE_COLOR=1` turns it on. Tables fit the
+terminal's width, between 60 and 120 columns.
 
 With `--json`, `summary`, `people`, `sources`, and `refresh` print the same
 structured result as the matching MCP tool. Only `refresh` changes collected

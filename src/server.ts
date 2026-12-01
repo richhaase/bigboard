@@ -206,7 +206,7 @@ export function createBigboardServer(html: string, store: BoardStore): McpServer
     "summarize_activity",
     {
       title: "Summarize BigBoard activity",
-      description: `Answer "what happened" in one call without opening a board: totals, change from the previous period, repositories with recent commit subjects, contributors, new contributors, most-changed areas, and highlights for the last 1 to ${COLLECTION_DAYS} days of the existing collection. Reads collected data only; call refresh_sources first to fetch and collect newer commits.`,
+      description: `Answer "what happened" in one call without opening a board: totals, change from the previous period, commits per interval, repositories with recent commit subjects, contributors, new contributors, most-changed areas, and highlights for the last 1 to ${COLLECTION_DAYS} days of the existing collection. Reads collected data only; call refresh_sources first to fetch and collect newer commits.`,
       inputSchema: z.strictObject({
         days: z
           .number()
