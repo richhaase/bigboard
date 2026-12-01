@@ -21,24 +21,15 @@ import type {
   PanelWorkspace,
   PeopleResult,
   PersonSummary,
-  RefreshProgress,
+  ProjectedBoard,
+  ProjectedWorkspace,
   RepositoryCoverage,
   RepositoryTotal,
 } from "./shared";
-import { MAX_EVIDENCE_FILES, PERIOD_DAYS, trackingRef } from "./shared";
+import { MAX_EVIDENCE_FILES, trackingRef } from "./shared";
 
 const PAGE_SIZE = 25;
 const MAX_BUCKET_RECORDS = 420;
-
-export interface ProjectedBoard {
-  boardId: string;
-  revision: number;
-  updatedAt: string;
-  query: BoardQuery;
-}
-export interface ProjectedWorkspace extends PanelWorkspace {
-  refresh: RefreshProgress | null;
-}
 
 function encode(value: unknown): string {
   let binary = "";
@@ -56,24 +47,6 @@ function decode(value: string): unknown {
 
 function gitPersonId(record: ActivityRecord): string {
   return `git:${encode(record.email ? ["email", record.email] : ["record", record.id])}`;
-}
-
-export function validateQuery(value: unknown): BoardQuery {
-  const query = value as Partial<BoardQuery> | null;
-  const days = PERIOD_DAYS.find(option => option === query?.days);
-  if (
-    !query ||
-    days === undefined ||
-    typeof query.repository !== "string" ||
-    !query.repository ||
-    typeof query.compare !== "boolean"
-  ) {
-    throw new BoardError(
-      "invalid_query",
-      `Use days ${PERIOD_DAYS.join(", ")}, a configured repository or all, and a boolean comparison setting.`,
-    );
-  }
-  return { days, repository: query.repository, compare: query.compare };
 }
 
 export function snapshotIdFor(boardId: string, revision: number, generation: number): string {

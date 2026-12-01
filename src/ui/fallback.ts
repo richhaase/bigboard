@@ -1,13 +1,13 @@
 import { BoardError } from "../errors";
+import { projectEvidence, projectPeople, projectSnapshot, snapshotIdFor } from "../projection";
 import {
+  type BoardQuery,
+  type BoardSnapshot,
+  type PanelWorkspace,
   type ProjectedBoard,
-  projectEvidence,
-  projectPeople,
-  projectSnapshot,
-  snapshotIdFor,
+  type SelectionContext,
   validateQuery,
-} from "../projection";
-import type { BoardQuery, BoardSnapshot, PanelWorkspace, SelectionContext } from "../shared";
+} from "../shared";
 import { type BoardBridge, boardInResult, type ToolResult } from "./controller";
 
 export interface PanelDataSource {

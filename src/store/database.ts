@@ -3,8 +3,12 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Dependencies } from "../dependencies";
 import { BoardError } from "../errors";
-import type { ProjectedWorkspace } from "../projection";
-import type { CollectedWorkspace, RefreshProgress, SourceConfiguration } from "../shared";
+import type {
+  CollectedWorkspace,
+  ProjectedWorkspace,
+  RefreshProgress,
+  SourceConfiguration,
+} from "../shared";
 import { SECOND } from "../time";
 import { STORE_FILE } from "./paths";
 import { readCollection, readConfiguration, readProgress } from "./schemas";

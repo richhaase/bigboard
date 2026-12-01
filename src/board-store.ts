@@ -8,7 +8,6 @@ import {
   projectSnapshot,
   requireConfigured,
   snapshotIdFor,
-  validateQuery,
 } from "./projection";
 import { Fetcher } from "./refresh/fetch";
 import { Freshness } from "./refresh/freshness";
@@ -28,6 +27,7 @@ import type {
   PeopleResult,
   SourceConfiguration,
 } from "./shared";
+import { validateQuery } from "./shared";
 import { type SourceChanges, SourceSettings } from "./sources/settings";
 import { Boards, revisionConflict, type SavedBoard } from "./store/boards";
 import { StoreDatabase, type Workspace } from "./store/database";

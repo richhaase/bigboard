@@ -1,4 +1,5 @@
 import { version } from "../package.json";
+import { BoardError } from "./errors";
 
 export const APP_VERSION = version;
 export const MAX_EVIDENCE_FILES = 25;
@@ -325,3 +326,32 @@ export interface DiscoveredRepository {
 }
 
 export const BOARD_RESOURCE_URI = "ui://bigboard/activity.html";
+
+export interface ProjectedBoard {
+  boardId: string;
+  revision: number;
+  updatedAt: string;
+  query: BoardQuery;
+}
+
+export interface ProjectedWorkspace extends PanelWorkspace {
+  refresh: RefreshProgress | null;
+}
+
+export function validateQuery(value: unknown): BoardQuery {
+  const query = value as Partial<BoardQuery> | null;
+  const days = PERIOD_DAYS.find(option => option === query?.days);
+  if (
+    !query ||
+    days === undefined ||
+    typeof query.repository !== "string" ||
+    !query.repository ||
+    typeof query.compare !== "boolean"
+  ) {
+    throw new BoardError(
+      "invalid_query",
+      `Use days ${PERIOD_DAYS.join(", ")}, a configured repository or all, and a boolean comparison setting.`,
+    );
+  }
+  return { days, repository: query.repository, compare: query.compare };
+}

@@ -1,21 +1,16 @@
 import { randomUUID } from "node:crypto";
 import type { Dependencies } from "../dependencies";
 import { BoardError } from "../errors";
-import { validateQuery } from "../projection";
-import type { BoardQuery } from "../shared";
+import { type BoardQuery, type ProjectedBoard, validateQuery } from "../shared";
 import type { StoreDatabase } from "./database";
-import { readBoard } from "./schemas";
+import { readBoard, type StoredBoard } from "./schemas";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const DEFAULT_QUERY: BoardQuery = { days: 7, repository: "all", compare: false };
 const UNREADABLE = "The saved board could not be read. Create a new board to continue.";
 
-export interface SavedBoard {
+export interface SavedBoard extends ProjectedBoard {
   version: 2;
-  boardId: string;
-  revision: number;
-  updatedAt: string;
-  query: BoardQuery;
 }
 
 export class Boards {
@@ -63,7 +58,7 @@ export class Boards {
   }
 
   private upgrade(boardId: string, revision: number, query: Record<string, unknown>): SavedBoard {
-    const next = {
+    const next: StoredBoard = {
       version: 2,
       boardId,
       revision: revision + 1,
@@ -94,18 +89,25 @@ export class Boards {
 
   showAllWhereRemoved(retained: Set<string>): void {
     const connection = this.database.connection();
+    const update = connection.prepare("UPDATE boards SET revision=?,state=? WHERE id=?");
     for (const row of connection.prepare("SELECT id,state FROM boards").all()) {
+      let stored: StoredBoard;
       try {
-        const saved = JSON.parse(String(row.state));
-        if (saved.query.repository !== "all" && !retained.has(saved.query.repository)) {
-          saved.query.repository = "all";
-          saved.revision += 1;
-          saved.updatedAt = this.deps.now().toISOString();
-          connection
-            .prepare("UPDATE boards SET revision=?,state=? WHERE id=?")
-            .run(saved.revision, JSON.stringify(saved), String(row.id));
-        }
-      } catch {}
+        stored = readBoard(row.state);
+      } catch (error) {
+        if (error instanceof BoardError) continue;
+        throw error;
+      }
+      const { repository } = stored.query;
+      if (repository === "all" || (typeof repository === "string" && retained.has(repository)))
+        continue;
+      const next: StoredBoard = {
+        ...stored,
+        revision: stored.revision + 1,
+        updatedAt: this.deps.now().toISOString(),
+        query: { ...stored.query, repository: "all" },
+      };
+      update.run(next.revision, JSON.stringify(next), String(row.id));
     }
   }
 }
