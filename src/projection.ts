@@ -30,6 +30,7 @@ import type {
 import { MAX_EVIDENCE_FILES, trackingRef } from "./shared";
 
 const PAGE_SIZE = 25;
+const MAX_CURSOR_LENGTH = 16_384;
 const MAX_BUCKET_RECORDS = 420;
 
 function encode(value: unknown): string {
@@ -62,7 +63,7 @@ function page<T>(items: T[], cursor: string | undefined, selection: (string | nu
   let offset = 0;
   if (cursor !== undefined) {
     try {
-      if (cursor.length > 16384 || !/^[a-zA-Z0-9_-]+$/.test(cursor)) throw new Error();
+      if (cursor.length > MAX_CURSOR_LENGTH || !/^[a-zA-Z0-9_-]+$/.test(cursor)) throw new Error();
       const decoded = decode(cursor);
       if (
         !Array.isArray(decoded) ||
@@ -92,17 +93,29 @@ export function projectCoverage(
 ): RepositoryCoverage[] {
   return repositories.map(repo => {
     const git = collection?.git.find(value => value.repository.id === repo.id);
+    if (!git)
+      return {
+        fetchedAt: null,
+        repository: repo.id,
+        revision: null,
+        ref: trackingRef(repo),
+        shallow: false,
+        partial: false,
+        historyComplete: false,
+        linesComplete: false,
+        errors: [],
+      };
     return {
-      fetchedAt: git?.fetchedAt ?? null,
-      ...(git?.fetchFailed ? { fetchFailed: true } : {}),
+      fetchedAt: git.fetchedAt ?? null,
+      ...(git.fetchFailed ? { fetchFailed: true } : {}),
       repository: repo.id,
-      revision: git?.revision ?? null,
-      ref: git?.ref ?? trackingRef(repo),
-      shallow: git?.shallow ?? false,
-      partial: git?.partial ?? false,
-      historyComplete: git?.complete ?? false,
-      linesComplete: git?.linesComplete ?? false,
-      errors: git?.error ? [git.error] : [],
+      revision: git.revision,
+      ref: git.ref,
+      shallow: git.shallow,
+      partial: git.partial,
+      historyComplete: git.complete,
+      linesComplete: git.linesComplete,
+      errors: git.error ? [git.error] : [],
     };
   });
 }
@@ -260,7 +273,8 @@ function summarizePeople(
     const known = new Set(before.map(gitPersonId));
     for (const person of people.values()) person.newInPeriod = !known.has(person.id);
   }
-  for (const person of people.values()) person.repositories.sort();
+  for (const person of people.values())
+    person.repositories.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   return [...people.values()].sort(
     (a, b) =>
       b.commits - a.commits || a.identity.localeCompare(b.identity) || a.id.localeCompare(b.id),
@@ -306,59 +320,69 @@ function summarizeAreas(records: ActivityRecord[]): { areas: AreaTotal[]; sample
   };
 }
 
+type Bucket = BoardSnapshot["buckets"][number];
+
+function bucketHighlight(kind: "peak" | "interval-change", bucket: Bucket): BoardHighlight {
+  return {
+    kind,
+    commits: bucket.commits,
+    previousCommits: bucket.previousCommits,
+    bucketStart: bucket.start,
+    repository: null,
+  };
+}
+
+function busiestBucket(buckets: Bucket[]): Bucket | null {
+  return buckets.reduce<Bucket | null>(
+    (best, bucket) => (bucket.commits > (best?.commits ?? 0) ? bucket : best),
+    null,
+  );
+}
+
+function largestShift(buckets: Bucket[]): Bucket | null {
+  let best: Bucket | null = null;
+  let bestChange = 0;
+  for (const bucket of buckets) {
+    if (bucket.previousCommits === null) continue;
+    const change = Math.abs(bucket.commits - bucket.previousCommits);
+    if (change > bestChange) {
+      best = bucket;
+      bestChange = change;
+    }
+  }
+  return best;
+}
+
+function mostMovedRepository(repositories: RepositoryTotal[]): RepositoryTotal | undefined {
+  return repositories
+    .flatMap(value =>
+      value.previousCommits === null || value.previousCommits === value.commits
+        ? []
+        : [{ value, delta: Math.abs(value.commits - value.previousCommits) }],
+    )
+    .sort((a, b) => b.delta - a.delta || a.value.repository.localeCompare(b.value.repository))[0]
+    ?.value;
+}
+
 function highlights(
-  buckets: BoardSnapshot["buckets"],
+  buckets: Bucket[],
   repositories: RepositoryTotal[],
   query: ScopeQuery,
 ): BoardHighlight[] {
   const result: BoardHighlight[] = [];
-  const peak = buckets.reduce<BoardSnapshot["buckets"][number] | null>(
-    (best, bucket) => (bucket.commits > (best?.commits ?? 0) ? bucket : best),
-    null,
-  );
-  if (peak)
+  const peak = busiestBucket(buckets);
+  if (peak) result.push(bucketHighlight("peak", peak));
+  const shift = largestShift(buckets);
+  if (shift && shift.start !== peak?.start) result.push(bucketHighlight("interval-change", shift));
+  const moved = query.repository === "all" ? mostMovedRepository(repositories) : undefined;
+  if (moved)
     result.push({
-      kind: "peak",
-      commits: peak.commits,
-      previousCommits: peak.previousCommits,
-      bucketStart: peak.start,
-      repository: null,
+      kind: "repository-change",
+      commits: moved.commits,
+      previousCommits: moved.previousCommits,
+      bucketStart: null,
+      repository: moved.repository,
     });
-  const compared = buckets.filter(bucket => bucket.previousCommits !== null);
-  const change = (bucket: BoardSnapshot["buckets"][number]) =>
-    bucket.commits - (bucket.previousCommits ?? 0);
-  const shift = compared.reduce<BoardSnapshot["buckets"][number] | null>(
-    (best, bucket) =>
-      Math.abs(change(bucket)) > (best ? Math.abs(change(best)) : 0) ? bucket : best,
-    null,
-  );
-  if (shift && shift.start !== peak?.start)
-    result.push({
-      kind: "interval-change",
-      commits: shift.commits,
-      previousCommits: shift.previousCommits,
-      bucketStart: shift.start,
-      repository: null,
-    });
-  if (query.repository === "all") {
-    const moved = repositories
-      .flatMap(value =>
-        value.previousCommits === null || value.previousCommits === value.commits
-          ? []
-          : [{ value, delta: Math.abs(value.commits - value.previousCommits) }],
-      )
-      .sort(
-        (a, b) => b.delta - a.delta || a.value.repository.localeCompare(b.value.repository),
-      )[0]?.value;
-    if (moved)
-      result.push({
-        kind: "repository-change",
-        commits: moved.commits,
-        previousCommits: moved.previousCommits,
-        bucketStart: null,
-        repository: moved.repository,
-      });
-  }
   return result;
 }
 

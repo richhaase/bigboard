@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import type { Dirent } from "node:fs";
 import { readdir, readFile, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
@@ -11,9 +12,22 @@ import type {
   GitCollectionResult,
 } from "../shared";
 import { commitUrl, emptyCollection, MAX_EVIDENCE_FILES } from "../shared";
+import { SECOND } from "../time";
 
+const MEGABYTE = 1024 * 1024;
 const MAX_COMMITS = 20_000;
-const MAX_OUTPUT = 16 * 1024 * 1024;
+const MAX_OUTPUT = 16 * MEGABYTE;
+const GIT_TIMEOUT = 15 * SECOND;
+const FETCH_TIMEOUT = 30 * SECOND;
+const COLLECTION_BUDGET = 30 * SECOND;
+const DISCOVERY_DEPTH = 4;
+const MAX_DISCOVERY_VISITS = 20_000;
+const MAX_DISCOVERY_CLONES = 2000;
+const DESCRIBE_AT_ONCE = 4;
+const MAX_NATIVE_SETTINGS = MEGABYTE;
+const MAX_NATIVE_SELECTION = 2000;
+const MAX_NATIVE_ROOTS = 100;
+const NUMSTAT_BATCH = 100;
 const OID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const SKIPPED = new Set([
   "node_modules",
@@ -68,7 +82,7 @@ interface GitOptions {
 
 function runGit(
   args: string[],
-  { signal, input, timeout = 15_000, environment = {}, detached = false }: GitOptions = {},
+  { signal, input, timeout = GIT_TIMEOUT, environment = {}, detached = false }: GitOptions = {},
 ): Promise<string> {
   return new Promise((resolveOutput, reject) => {
     const failure = () =>
@@ -145,6 +159,46 @@ async function gitDirectory(path: string, signal?: AbortSignal): Promise<string>
   ).trim();
 }
 
+function preferredRemote(listing: string): { remote: string; id: string } | undefined {
+  const remotes = listing
+    .split("\n")
+    .flatMap(line => {
+      const match = line.match(/^remote\.(.+)\.url\s+(.+)$/);
+      const id = match ? githubRepository(match[2]) : null;
+      return match && id ? [{ remote: match[1], id }] : [];
+    })
+    .sort((a, b) => a.remote.localeCompare(b.remote, "en"));
+  const selected =
+    remotes.find(item => item.remote === "upstream") ??
+    remotes.find(item => item.remote === "origin") ??
+    remotes[0];
+  const safe =
+    selected &&
+    /^[a-zA-Z0-9_][a-zA-Z0-9_./-]{0,99}$/.test(selected.remote) &&
+    !selected.remote.includes("..");
+  return safe ? selected : undefined;
+}
+
+async function remoteDefaultBranch(
+  common: string,
+  remote: string,
+  signal?: AbortSignal,
+): Promise<string> {
+  const prefix = `refs/remotes/${remote}/`;
+  const head = (
+    await runGit([`--git-dir=${common}`, "symbolic-ref", "--quiet", `${prefix}HEAD`], {
+      signal,
+    }).catch(() => "")
+  ).trim();
+  if (!head.startsWith(prefix)) return "";
+  const branch = head.slice(prefix.length);
+  const valid = await runGit(["check-ref-format", `refs/heads/${branch}`], { signal }).then(
+    () => true,
+    () => false,
+  );
+  return valid ? branch : "";
+}
+
 export async function describeRepository(
   path: string,
   signal?: AbortSignal,
@@ -169,39 +223,10 @@ export async function describeRepository(
   ).catch(() => {
     throw new BoardError("no_github_remote", "This clone has no readable GitHub remote.");
   });
-  const remotes = listing
-    .split("\n")
-    .flatMap(line => {
-      const match = line.match(/^remote\.(.+)\.url\s+(.+)$/);
-      const id = match ? githubRepository(match[2]) : null;
-      return match && id ? [{ remote: match[1], id }] : [];
-    })
-    .sort((a, b) => a.remote.localeCompare(b.remote, "en"));
-  const selected =
-    remotes.find(item => item.remote === "upstream") ??
-    remotes.find(item => item.remote === "origin") ??
-    remotes[0];
-  if (
-    !selected ||
-    !/^[a-zA-Z0-9_][a-zA-Z0-9_./-]{0,99}$/.test(selected.remote) ||
-    selected.remote.includes("..")
-  ) {
+  const selected = preferredRemote(listing);
+  if (!selected)
     throw new BoardError("no_github_remote", "This clone has no supported github.com remote.");
-  }
-  const prefix = `refs/remotes/${selected.remote}/`;
-  const head = await runGit([`--git-dir=${common}`, "symbolic-ref", "--quiet", `${prefix}HEAD`], {
-    signal,
-  }).catch(() => "");
-  let defaultBranch = head.trim().startsWith(prefix) ? head.trim().slice(prefix.length) : "";
-  if (defaultBranch) {
-    const valid = await runGit(["check-ref-format", `refs/heads/${defaultBranch}`], {
-      signal,
-    }).then(
-      () => true,
-      () => false,
-    );
-    if (!valid) defaultBranch = "";
-  }
+  const defaultBranch = await remoteDefaultBranch(common, selected.remote, signal);
   return { id: selected.id, path: canonical, remote: selected.remote, defaultBranch };
 }
 
@@ -226,6 +251,19 @@ function excluded(id: string, patterns: string[]): boolean {
   });
 }
 
+function searchableChildren(entries: Dirent[]): string[] {
+  return entries
+    .filter(
+      entry =>
+        entry.isDirectory() &&
+        !entry.isSymbolicLink() &&
+        !entry.name.startsWith(".") &&
+        !SKIPPED.has(entry.name),
+    )
+    .map(entry => entry.name)
+    .sort((a, b) => a.localeCompare(b, "en"));
+}
+
 async function findClones(
   roots: string[],
   advice: string,
@@ -240,7 +278,7 @@ async function findClones(
   const candidates: string[] = [];
   while (queue.length > 0) {
     signal?.throwIfAborted();
-    if (visited.size >= 20_000 || candidates.length >= 2000)
+    if (visited.size >= MAX_DISCOVERY_VISITS || candidates.length >= MAX_DISCOVERY_CLONES)
       throw new BoardError("discovery_limit", `Repository discovery reached its limit. ${advice}`);
     const next = queue.shift();
     if (!next) break;
@@ -251,17 +289,9 @@ async function findClones(
       candidates.push(next.path);
       continue;
     }
-    if (next.depth >= 4) continue;
-    for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name, "en"))) {
-      if (
-        entry.isDirectory() &&
-        !entry.isSymbolicLink() &&
-        !entry.name.startsWith(".") &&
-        !SKIPPED.has(entry.name)
-      ) {
-        queue.push({ path: join(next.path, entry.name), depth: next.depth + 1 });
-      }
-    }
+    if (next.depth >= DISCOVERY_DEPTH) continue;
+    for (const name of searchableChildren(entries))
+      queue.push({ path: join(next.path, name), depth: next.depth + 1 });
   }
   return candidates;
 }
@@ -271,12 +301,12 @@ async function describeClones(
   signal?: AbortSignal,
 ): Promise<ConfiguredRepository[]> {
   const found: ConfiguredRepository[] = [];
-  for (let start = 0; start < candidates.length; start += 4) {
+  for (let start = 0; start < candidates.length; start += DESCRIBE_AT_ONCE) {
     signal?.throwIfAborted();
     const batch = await Promise.all(
       candidates
-        .slice(start, start + 4)
-        .sort()
+        .slice(start, start + DESCRIBE_AT_ONCE)
+        .sort((a, b) => a.localeCompare(b, "en"))
         .map(path => describeRepository(path, signal).catch(() => null)),
     );
     for (const repo of batch) if (repo) found.push(repo);
@@ -300,7 +330,7 @@ export async function discoverRepositories(
   return [...found.values()].sort((a, b) => a.id.localeCompare(b.id, "en"));
 }
 
-export async function importNativeSources(signal?: AbortSignal): Promise<ConfiguredRepository[]> {
+async function readNativeConfig(): Promise<z.infer<typeof NATIVE_CONFIG>> {
   const base =
     process.env.XDG_CONFIG_HOME && isAbsolute(process.env.XDG_CONFIG_HOME)
       ? process.env.XDG_CONFIG_HOME
@@ -312,7 +342,7 @@ export async function importNativeSources(signal?: AbortSignal): Promise<Configu
       "Native BigBoard settings were not found. Configure explicit local clone paths instead.",
     );
   });
-  if (content.length > 1024 * 1024)
+  if (content.length > MAX_NATIVE_SETTINGS)
     throw new BoardError(
       "native_settings_unreadable",
       "Native BigBoard settings are too large to import.",
@@ -332,12 +362,16 @@ export async function importNativeSources(signal?: AbortSignal): Promise<Configu
       "native_settings_unreadable",
       "Native BigBoard settings do not contain a valid repository selection.",
     );
-  const config = parsed.data;
+  return parsed.data;
+}
+
+export async function importNativeSources(signal?: AbortSignal): Promise<ConfiguredRepository[]> {
+  const config = await readNativeConfig();
   const patterns = config.exclude ?? [];
   const selected = new Set(
     config.repositories.map(id => id.toLowerCase()).filter(id => !excluded(id, patterns)),
   );
-  if (selected.size > 2000 || config.sourceRoots.length > 100)
+  if (selected.size > MAX_NATIVE_SELECTION || config.sourceRoots.length > MAX_NATIVE_ROOTS)
     throw new BoardError(
       "native_import_limit",
       "Native BigBoard selection exceeds the import limit.",
@@ -373,7 +407,7 @@ function parseHeaders(
   let invalid = tokens.length % 5 !== 0;
   for (let index = 0; index + 4 < tokens.length; index += 5) {
     const [sha, seconds, contributor, email, subject] = tokens.slice(index, index + 5);
-    const milliseconds = Number(seconds) * 1000;
+    const milliseconds = Number(seconds) * SECOND;
     if (
       !OID.test(sha) ||
       !/^\d+$/.test(seconds) ||
@@ -540,7 +574,7 @@ export async function fetchRepository(
       ],
       {
         signal,
-        timeout: 30_000,
+        timeout: FETCH_TIMEOUT,
         environment: {
           GCM_INTERACTIVE: "never",
           GIT_ASKPASS: "",
@@ -563,9 +597,9 @@ async function attachLineEvidence(
   signal?: AbortSignal,
 ): Promise<boolean> {
   let failed = false;
-  for (let start = 0; start < records.length; start += 100) {
+  for (let start = 0; start < records.length; start += NUMSTAT_BATCH) {
     signal?.throwIfAborted();
-    const batch = records.slice(start, start + 100);
+    const batch = records.slice(start, start + NUMSTAT_BATCH);
     const remaining = deadline - Date.now();
     if (remaining <= 0) return true;
     try {
@@ -592,7 +626,7 @@ async function attachLineEvidence(
         {
           signal,
           input: `${batch.map(record => record.sha).join("\n")}\n`,
-          timeout: Math.min(15_000, remaining),
+          timeout: Math.min(GIT_TIMEOUT, remaining),
         },
       );
       const changes = parseNumstat(output);
@@ -621,7 +655,7 @@ export async function collectGitHistory(
 ): Promise<GitCollectionResult> {
   const result: GitCollectionResult = { ...emptyCollection(repository, null), fetchedAt: null };
   const notes: string[] = [];
-  const deadline = Date.now() + 30_000;
+  const deadline = Date.now() + COLLECTION_BUDGET;
   try {
     const since = Date.parse(options.since),
       until = Date.parse(options.until);
