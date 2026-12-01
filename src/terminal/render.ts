@@ -25,6 +25,7 @@ import {
 } from "./style";
 
 const BAR_WIDTH = 16;
+const NARROWEST_BAR = 6;
 const MOST_ROWS_AS_BARS = 14;
 
 type Scope = BoardSnapshot["scope"];
@@ -99,6 +100,39 @@ function sharedOwner(repositories: string[]): string | null {
 
 function named(owner: string | null): (repository: string) => string {
   return repository => (owner ? repository.slice(owner.length + 1) : repository);
+}
+
+function drawBars(
+  screen: Screen,
+  rows: string[][],
+  column: number,
+  values: number[],
+  indent = 2,
+): string[][] {
+  const maximum = Math.max(0, ...values);
+  const columns = rows[0]?.length ?? 0;
+  const used = Array.from({ length: columns }, (_, index) =>
+    index === column ? 0 : Math.max(0, ...rows.map(row => visibleLength(row[index]))),
+  ).reduce((sum, width) => sum + width, 2 * (columns - 1));
+  const width = Math.max(NARROWEST_BAR, Math.min(BAR_WIDTH, screen.width - indent - used));
+  return rows.map((row, position) =>
+    row.map((cell, index) =>
+      index === column
+        ? paint(screen, pad(bar(values[position], maximum, width), width), "cyan")
+        : cell,
+    ),
+  );
+}
+
+function displayNames(
+  people: { name: string; identity: string; newInPeriod: boolean | null }[],
+): string[] {
+  const seen = new Map<string, number>();
+  for (const person of people) seen.set(person.name, (seen.get(person.name) ?? 0) + 1);
+  return people.map(
+    person =>
+      `${person.name}${(seen.get(person.name) ?? 0) > 1 ? ` <${person.identity}>` : ""}${person.newInPeriod ? " (new)" : ""}`,
+  );
 }
 
 function wrapped(screen: Screen, items: string[]): string[] {
@@ -214,17 +248,22 @@ export function renderSummary(digest: ActivityDigest, screen: Screen, commits = 
   if (chart.length) out.push("", ...chart);
 
   if (digest.repositories.length) {
-    const maximum = Math.max(...digest.repositories.map(repo => repo.commits));
     const owner = sharedOwner(digest.coverage.repositories.map(repo => repo.repository));
     const name = named(owner);
-    const rows = digest.repositories.map(repo => [
+    const cells = digest.repositories.map(repo => [
       name(repo.repository),
-      paint(screen, pad(bar(repo.commits, maximum, BAR_WIDTH), BAR_WIDTH), "cyan"),
+      "",
       number(repo.commits),
       change(screen, repo.commits, repo.previousCommits),
       lines(screen, repo.additions, repo.deletions),
       paint(screen, plural(repo.people, "person", "people"), "dim"),
     ]);
+    const rows = drawBars(
+      screen,
+      cells,
+      1,
+      digest.repositories.map(repo => repo.commits),
+    );
     out.push(
       "",
       heading(
@@ -263,14 +302,19 @@ export function renderSummary(digest: ActivityDigest, screen: Screen, commits = 
   }
 
   if (digest.people.length) {
-    const maximum = Math.max(...digest.people.map(person => person.commits));
-    const rows = digest.people.map(person => [
-      `${person.name}${person.newInPeriod ? " (new)" : ""}`,
-      paint(screen, pad(bar(person.commits, maximum, BAR_WIDTH), BAR_WIDTH), "cyan"),
-      number(person.commits),
-      change(screen, person.commits, person.previousCommits),
-      lines(screen, person.additions, person.deletions),
-    ]);
+    const names = displayNames(digest.people);
+    const rows = drawBars(
+      screen,
+      digest.people.map((person, index) => [
+        names[index],
+        "",
+        number(person.commits),
+        change(screen, person.commits, person.previousCommits),
+        lines(screen, person.additions, person.deletions),
+      ]),
+      1,
+      digest.people.map(person => person.commits),
+    );
     out.push("", heading(screen, "People", "commits · change · lines"));
     out.push(...table(rows, [{ shrink: true }, {}, { align: "right" }, {}, {}], screen));
     if (digest.otherPeople)
@@ -278,13 +322,17 @@ export function renderSummary(digest: ActivityDigest, screen: Screen, commits = 
   }
 
   if (digest.areas.length) {
-    const maximum = Math.max(...digest.areas.map(area => area.commits));
-    const rows = digest.areas.map(area => [
-      `${query.repository === "all" ? `${area.repository.split("/")[1] ?? area.repository} ` : ""}${area.area}`,
-      paint(screen, pad(bar(area.commits, maximum, BAR_WIDTH), BAR_WIDTH), "cyan"),
-      number(area.commits),
-      lines(screen, area.additions, area.deletions),
-    ]);
+    const rows = drawBars(
+      screen,
+      digest.areas.map(area => [
+        `${query.repository === "all" ? `${area.repository.split("/")[1] ?? area.repository} ` : ""}${area.area}`,
+        "",
+        number(area.commits),
+        lines(screen, area.additions, area.deletions),
+      ]),
+      1,
+      digest.areas.map(area => area.commits),
+    );
     out.push("", heading(screen, "Most-changed areas", "commits · lines"));
     out.push(...table(rows, [{ shrink: true }, {}, { align: "right" }, {}], screen));
   }
@@ -308,16 +356,21 @@ export function renderPeople(people: PeopleResult, sort: BoardMetric, screen: Sc
     return [...out, "", paint(screen, "  No contributors in this period.", "dim")].join("\n");
   const value = (person: PeopleResult["people"][number]) =>
     sort === "lines" ? person.additions + person.deletions : person.commits;
-  const maximum = Math.max(...people.people.map(value));
-  const rows = people.people.map((person, index) => [
-    paint(screen, `${index + 1}`, "dim"),
-    `${person.name}${person.newInPeriod ? " (new)" : ""}`,
-    paint(screen, pad(bar(value(person), maximum, BAR_WIDTH), BAR_WIDTH), "cyan"),
-    number(person.commits),
-    change(screen, person.commits, person.previousCommits),
-    lines(screen, person.additions, person.deletions),
-    paint(screen, plural(person.repositories.length, "repo"), "dim"),
-  ]);
+  const names = displayNames(people.people);
+  const rows = drawBars(
+    screen,
+    people.people.map((person, index) => [
+      paint(screen, `${index + 1}`, "dim"),
+      names[index],
+      "",
+      number(person.commits),
+      change(screen, person.commits, person.previousCommits),
+      lines(screen, person.additions, person.deletions),
+      paint(screen, plural(person.repositories.length, "repo"), "dim"),
+    ]),
+    2,
+    people.people.map(value),
+  );
   out.push("", heading(screen, "Contributors", "commits · change · lines · repositories"));
   out.push(
     ...table(

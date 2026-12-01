@@ -581,3 +581,36 @@ test("repositories keep their full names when they do not share an owner", () =>
     /\nRepositories {2}commits.*\n {2}example\/widget {2}/,
   );
 });
+
+test("bars narrow before names are cut, and people who share a name show their address", () => {
+  const long: PeopleResult = {
+    boardId: "b",
+    revision: 1,
+    snapshotId: "s",
+    query: { days: 7, repository: "all", compare: true },
+    scope,
+    coverage,
+    people: [
+      person("A Contributor With A Long Name", 44, {
+        previousCommits: 59,
+        additions: 13_300,
+        deletions: 2041,
+      }),
+      person("Sam", 5, { previousCommits: 13, identity: "sam@example.invalid" }),
+      person("Sam", 2, { previousCommits: 0, identity: "sam@other.invalid", newInPeriod: true }),
+    ],
+    totalPeople: 3,
+    nextCursor: null,
+  };
+  const text = renderPeople(long, "commits", plain);
+  const rows = text.split("\n").slice(4);
+  assert.deepEqual(rows, [
+    "  1  A Contributor With A Long Name  ██████████  44  ▼ 15  +13.3K −2,041  1 repo",
+    "  2  Sam <sam@example.invalid>       █▏           5  ▼ 8   +50 −5         1 repo",
+    "  3  Sam <sam@other.invalid> (new)   ▌            2  ▲ 2   +20 −2         1 repo",
+  ]);
+  assert.ok(rows.every(row => visibleLength(row) <= plain.width));
+  assert.doesNotMatch(text, /…/);
+  const wide = renderPeople(long, "commits", { ...plain, width: 120 }).split("\n")[4];
+  assert.match(wide, /Long Name {2}████████████████ {2}44/);
+});
