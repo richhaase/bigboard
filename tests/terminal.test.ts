@@ -614,3 +614,49 @@ test("bars narrow before names are cut, and people who share a name show their a
   const wide = renderPeople(long, "commits", { ...plain, width: 120 }).split("\n")[4];
   assert.match(wide, /Long Name {2}████████████████ {2}44/);
 });
+
+test("sources name a shared clone folder once and list only the folders that differ", () => {
+  const together: SourceConfiguration = {
+    revision: 1,
+    repositories: [
+      { id: "example/widget", path: "/srv/code/widget", remote: "origin", defaultBranch: "main" },
+      { id: "example/other", path: "/srv/code/other", remote: "origin", defaultBranch: "main" },
+    ],
+  };
+  const board = {
+    collectedAt: "2026-11-17T12:00:00.000Z",
+    coverage: { ...coverage, repositories: [covered("example/widget"), covered("example/other")] },
+  } as BoardSnapshot;
+  assert.equal(
+    renderSources(together, board, plain),
+    [
+      "BigBoard  2 sources",
+      "collected 5m ago · fetches each default branch on open and refresh",
+      "",
+      "Repositories in example  cloned in /srv/code",
+      "  widget  origin/main  fetched 1h ago  ✓",
+      "  other   origin/main  fetched 1h ago  ✓",
+    ].join("\n"),
+  );
+  const renamed = {
+    ...together,
+    repositories: [
+      together.repositories[0],
+      { ...together.repositories[1], id: "sample/other", path: "/srv/code/other-fork" },
+    ],
+  };
+  assert.match(
+    renderSources(
+      renamed,
+      {
+        ...board,
+        coverage: {
+          ...coverage,
+          repositories: [covered("example/widget"), covered("sample/other")],
+        },
+      },
+      plain,
+    ),
+    /\nRepositories {2}cloned in \/srv\/code\n {2}example\/widget {2}origin\/main {2}fetched 1h ago {2}✓\n {2}sample\/other {4}origin\/main {2}fetched 1h ago {2}✓ {2}other-fork$/,
+  );
+});

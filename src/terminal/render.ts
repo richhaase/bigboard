@@ -1,3 +1,4 @@
+import { basename, dirname } from "node:path";
 import type { RefreshResult } from "../board-store";
 import { zoneLabel } from "../calendar";
 import type { DoctorReport, InstallReport, Registration, SkillLink } from "../install";
@@ -414,6 +415,13 @@ export function renderSources(
     ].join("\n");
   const owner = sharedOwner(sources.repositories.map(repo => repo.id));
   const name = named(owner);
+  const parents = new Set(sources.repositories.map(repo => dirname(repo.path)));
+  const folder = count > 1 && parents.size === 1 ? [...parents][0] : null;
+  const location = (repo: SourceConfiguration["repositories"][number]) => {
+    if (!folder) return homeRelative(repo.path);
+    const directory = basename(repo.path);
+    return directory === repo.id.split("/")[1] ? "" : directory;
+  };
   const rows = sources.repositories.map(repo => {
     const coverage = board.coverage.repositories.find(value => value.repository === repo.id);
     const state = coverage?.fetchFailed
@@ -430,12 +438,21 @@ export function renderSources(
         ? `fetched ${ago(coverage.fetchedAt, screen.now)}`
         : paint(screen, "no fetch recorded", "dim"),
       state,
-      homeRelative(repo.path),
+      location(repo),
     ];
   });
-  if (owner) out.push("", heading(screen, `Repositories in ${owner}`));
+  const title = owner ? `Repositories in ${owner}` : "Repositories";
+  if (owner || folder)
+    out.push("", heading(screen, title, folder ? `cloned in ${homeRelative(folder)}` : ""));
   else out.push("");
-  out.push(...table(rows, [{}, {}, {}, {}, { shrink: true }], screen));
+  const located = rows.some(row => row[4]);
+  out.push(
+    ...table(
+      located ? rows : rows.map(row => row.slice(0, 4)),
+      located ? [{}, {}, {}, {}, { shrink: true }] : [{}, {}, {}, {}],
+      screen,
+    ),
+  );
   return out.join("\n");
 }
 

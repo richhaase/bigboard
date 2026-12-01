@@ -624,7 +624,7 @@ test("terminal commands print the same results as the matching tools without sav
   );
   assert.match(
     sources,
-    /\nRepositories in example\n {2}other {3}origin\/main {2}no fetch recorded {2}✓ {2}\S+\n {2}widget {2}origin\/main/,
+    /\nRepositories in example {2}cloned in \S+\n {2}other {3}origin\/main {2}no fetch recorded {2}✓\n {2}widget {2}origin\/main {2}no fetch recorded {2}✓\n$/,
   );
 
   const database = new DatabaseSync(join(stateDirectory, "boards.sqlite"), { readOnly: true });
