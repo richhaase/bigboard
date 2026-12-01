@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import type { Dependencies } from "../dependencies";
 import { BoardError } from "../errors";
 import { type BoardQuery, type ProjectedBoard, validateQuery } from "../shared";
+import type { Clock } from "../time";
 import type { StoreDatabase } from "./database";
 import { readBoard, type StoredBoard } from "./schemas";
 
@@ -16,7 +16,7 @@ export interface SavedBoard extends ProjectedBoard {
 export class Boards {
   constructor(
     private readonly database: StoreDatabase,
-    private readonly deps: Pick<Dependencies, "now">,
+    private readonly deps: Clock,
   ) {}
 
   create(): SavedBoard {

@@ -1,7 +1,6 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import type { Dependencies } from "../dependencies";
 import { BoardError } from "../errors";
 import type {
   CollectedWorkspace,
@@ -9,7 +8,7 @@ import type {
   RefreshProgress,
   SourceConfiguration,
 } from "../shared";
-import { SECOND } from "../time";
+import { type Clock, SECOND } from "../time";
 import { STORE_FILE, stateDirectory } from "./paths";
 import { readCollection, readConfiguration, readProgress } from "./schemas";
 
@@ -49,7 +48,7 @@ export class StoreDatabase {
 
   constructor(
     readonly directory: string,
-    private readonly deps: Pick<Dependencies, "now" | "timezone">,
+    private readonly deps: Clock & { timezone: () => string },
   ) {}
 
   connection(): DatabaseSync {

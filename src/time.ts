@@ -10,3 +10,7 @@ export function ago(instant: string, now = Date.now()): string {
   const hours = Math.round(minutes / 60);
   return hours < 48 ? `${hours}h ago` : `${Math.round(hours / 24)}d ago`;
 }
+
+export interface Clock {
+  now: () => Date;
+}

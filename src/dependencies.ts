@@ -7,9 +7,9 @@ import {
   importNativeSources,
   probeRepository,
 } from "./sources/git";
+import type { Clock } from "./time";
 
-export interface Dependencies {
-  now: () => Date;
+export interface Dependencies extends Clock {
   timezone: () => string;
   describeRepository: typeof describeRepository;
   importNativeSources: typeof importNativeSources;
