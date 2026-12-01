@@ -448,11 +448,13 @@ export function renderSources(
     const coverage = board.coverage.repositories.find(value => value.repository === repo.id);
     const state = coverage?.fetchFailed
       ? paint(screen, "✗ fetch failed", "red")
-      : coverage?.errors.length && !coverage.historyComplete
-        ? paint(screen, "! incomplete", "yellow")
-        : coverage?.revision
-          ? paint(screen, "✓", "green")
-          : paint(screen, "· not collected", "dim");
+      : coverage?.revision && !coverage.historyComplete
+        ? paint(screen, "! history incomplete", "yellow")
+        : coverage?.revision && !coverage.linesComplete
+          ? paint(screen, "! lines incomplete", "yellow")
+          : coverage?.revision
+            ? paint(screen, "✓", "green")
+            : paint(screen, "· not collected", "dim");
     return [
       name(repo.id),
       paint(screen, `${repo.remote}/${repo.defaultBranch}`, "dim"),
@@ -475,6 +477,16 @@ export function renderSources(
       screen,
     ),
   );
+  const gaps = board.coverage.repositories.filter(
+    repo => repo.revision && repo.errors.length && !(repo.historyComplete && repo.linesComplete),
+  );
+  if (gaps.length)
+    out.push(
+      "",
+      ...gaps.map(repo =>
+        paint(screen, `! ${name(repo.repository)}: ${repo.errors.join(" ")}`, "yellow"),
+      ),
+    );
   return out.join("\n");
 }
 

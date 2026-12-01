@@ -628,7 +628,6 @@ export async function collectGitHistory(
         record => Date.parse(record.timestamp) >= since && Date.parse(record.timestamp) < until,
       );
     let linesFailed = false;
-    let hasBinaryFiles = false;
     if (!result.partial) {
       for (let start = 0; start < result.records.length; start += 100) {
         options.signal?.throwIfAborted();
@@ -670,13 +669,8 @@ export async function collectGitHistory(
               linesFailed = true;
               continue;
             }
-            record.additions = files.every(file => file.additions !== null)
-              ? files.reduce((sum, file) => sum + (file.additions ?? 0), 0)
-              : null;
-            record.deletions = files.every(file => file.deletions !== null)
-              ? files.reduce((sum, file) => sum + (file.deletions ?? 0), 0)
-              : null;
-            hasBinaryFiles ||= record.additions === null || record.deletions === null;
+            record.additions = files.reduce((sum, file) => sum + (file.additions ?? 0), 0);
+            record.deletions = files.reduce((sum, file) => sum + (file.deletions ?? 0), 0);
             record.files = files.slice(0, MAX_EVIDENCE_FILES);
             record.filesTruncated = files.length > MAX_EVIDENCE_FILES;
           }
@@ -691,7 +685,6 @@ export async function collectGitHistory(
     );
     if (linesFailed)
       notes.push("Some commit line evidence could not be collected within the scan limits.");
-    if (hasBinaryFiles) notes.push("Binary files have unknown line counts.");
     result.error = notes.length ? notes.join(" ") : null;
     return result;
   } catch (error) {
