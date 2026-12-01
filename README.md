@@ -360,8 +360,10 @@ Run `bigboard doctor` first.
 
 - **`not registered; run bigboard install`:** run `install`, then start a
   fresh chat.
-- **`registered with a different command`:** BigBoard was installed another
-  way, or the checkout moved or Node changed. Run `install` again.
+- **`registered to another copy of BigBoard`:** the harness runs a different
+  copy from the one you ran `doctor` with: for example the Homebrew install
+  while you are in a checkout, or a checkout that moved. Nothing is broken.
+  Run `install` only if you want the harness to use this copy.
 - **`a plugin already provides a server with this name`:** remove that
   plugin, then run `install`.
 - **`something else is already there; left as it is`:** a skill folder of the

@@ -190,7 +190,7 @@ test("install replaces a registration for another path, skips a missing harness,
   ]);
   assert.match(
     (await run(["doctor"])).stdout,
-    /! claude {2}registered with a different command; run `bigboard install`\n {2}· codex {3}not installed, skipped/,
+    /! claude {2}registered to another copy of BigBoard; run `bigboard install` to use this one\n {2}· codex {3}not installed, skipped/,
   );
 
   const foreign = join(home, ".agents", "skills", "bigboard-explore");

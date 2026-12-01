@@ -500,7 +500,7 @@ const SERVER_TEXT: Record<
   registered_elsewhere: [
     "!",
     "yellow",
-    "registered with a different command; run `bigboard install`",
+    "registered to another copy of BigBoard; run `bigboard install` to use this one",
   ],
   plugin: ["!", "yellow", "a plugin provides this server; remove it, then run `bigboard install`"],
   not_registered: ["·", "dim", "not registered; run `bigboard install`"],
