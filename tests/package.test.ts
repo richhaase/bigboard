@@ -11,7 +11,9 @@ test("the package and its skills carry consistent identities without title overr
   assert.equal(lock.packages[""].name, pkg.name);
   assert.equal(lock.packages[""].version, pkg.version);
   const names: string[] = [];
-  for (const directory of await readdir(new URL("../skills/", import.meta.url), { withFileTypes: true })) {
+  for (const directory of await readdir(new URL("../skills/", import.meta.url), {
+    withFileTypes: true,
+  })) {
     if (!directory.isDirectory()) continue;
     const skill = new URL(`../skills/${directory.name}/`, import.meta.url);
     const source = await readFile(new URL("SKILL.md", skill), "utf8");

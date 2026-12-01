@@ -1,4 +1,5 @@
 ---
+
 name: bigboard-explore
 description: Open BigBoard Activity and People, summarize what happened in a period from the local Git history of BigBoard's configured clones, compare repository activity, and inspect the commits behind a selected interval or contributor.
 ---

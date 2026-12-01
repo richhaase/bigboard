@@ -1,6 +1,11 @@
 import { App } from "@modelcontextprotocol/ext-apps";
 import { panelDataFromHtml, parsePanelData } from "../panel-data";
-import { APP_VERSION, BOARD_RESOURCE_URI, type PanelWorkspace, type SelectionContext } from "../shared";
+import {
+  APP_VERSION,
+  BOARD_RESOURCE_URI,
+  type PanelWorkspace,
+  type SelectionContext,
+} from "../shared";
 import type { BoardBridge, ToolResult } from "./controller";
 import type { PanelDataSource } from "./fallback";
 
@@ -13,7 +18,7 @@ export class McpBoardBridge implements BoardBridge, PanelDataSource {
       onTeardown?.();
       return {};
     };
-    this.app.onhostcontextchanged = (context) => {
+    this.app.onhostcontextchanged = context => {
       if (context.theme) document.documentElement.dataset.theme = context.theme;
     };
     await this.app.connect();
@@ -22,7 +27,10 @@ export class McpBoardBridge implements BoardBridge, PanelDataSource {
   }
 
   callTool(name: string, args: Record<string, unknown>): Promise<ToolResult> {
-    return this.app.callServerTool({ name, arguments: args }, { timeout: name === "refresh_sources" ? 180_000 : 30_000 }) as Promise<ToolResult>;
+    return this.app.callServerTool(
+      { name, arguments: args },
+      { timeout: name === "refresh_sources" ? 180_000 : 30_000 },
+    ) as Promise<ToolResult>;
   }
 
   embedded(): PanelWorkspace | null {
@@ -30,7 +38,10 @@ export class McpBoardBridge implements BoardBridge, PanelDataSource {
   }
 
   async reload(): Promise<PanelWorkspace | null> {
-    const resource = await this.app.readServerResource({ uri: BOARD_RESOURCE_URI }, { timeout: 15_000 });
+    const resource = await this.app.readServerResource(
+      { uri: BOARD_RESOURCE_URI },
+      { timeout: 15_000 },
+    );
     const content = resource.contents.find(item => item.uri === BOARD_RESOURCE_URI);
     return content && "text" in content ? panelDataFromHtml(content.text) : null;
   }
@@ -40,13 +51,22 @@ export class McpBoardBridge implements BoardBridge, PanelDataSource {
     if (supported?.structuredContent) {
       await this.app.updateModelContext({ structuredContent: { ...context } });
     } else if (supported?.text) {
-      await this.app.updateModelContext({ content: [{ type: "text", text: `BigBoard selected scope:\n${JSON.stringify(context)}`, annotations: { audience: ["assistant"] } }] });
+      await this.app.updateModelContext({
+        content: [
+          {
+            type: "text",
+            text: `BigBoard selected scope:\n${JSON.stringify(context)}`,
+            annotations: { audience: ["assistant"] },
+          },
+        ],
+      });
     } else throw new Error("This host cannot receive BigBoard selection context.");
   }
 
   async sendMessage(text: string): Promise<void> {
     const result = await this.app.sendMessage({ role: "user", content: [{ type: "text", text }] });
-    if (result.isError) throw new Error("The conversation did not accept the selection. Try again.");
+    if (result.isError)
+      throw new Error("The conversation did not accept the selection. Try again.");
   }
 
   async close(): Promise<void> {

@@ -8,7 +8,7 @@ export const AUTO_REFRESH_HOURS = 6;
 export const STALE_FETCH_DAYS = 7;
 export const FETCH_INTERVAL_MINUTES = 5;
 export const OPEN_WAIT_SECONDS = 45;
-export type PeriodDays = typeof PERIOD_DAYS[number];
+export type PeriodDays = (typeof PERIOD_DAYS)[number];
 export type BucketInterval = "hour" | "day" | "week";
 export type RepositoryFilter = string;
 export type BoardViewMode = "activity" | "people";
@@ -82,7 +82,13 @@ export interface PanelWorkspace {
   timezone?: string;
   generation: number;
   configuration: { revision: number; repositories: Omit<ConfiguredRepository, "path">[] };
-  collection: (Omit<CollectedWorkspace, "git"> & { git: (Omit<GitCollectionResult, "repository"> & { repository: Omit<ConfiguredRepository, "path"> })[] }) | null;
+  collection:
+    | (Omit<CollectedWorkspace, "git"> & {
+        git: (Omit<GitCollectionResult, "repository"> & {
+          repository: Omit<ConfiguredRepository, "path">;
+        })[];
+      })
+    | null;
 }
 
 export interface RepositoryTotal {
@@ -168,7 +174,15 @@ export interface BoardSnapshot {
   unsaved?: boolean;
   interval?: BucketInterval;
   historyStart?: string | null;
-  totals: { commits: number; additions: number; deletions: number; unknownLineCommits: number; previousCommits: number | null; previousAdditions?: number | null; previousDeletions?: number | null };
+  totals: {
+    commits: number;
+    additions: number;
+    deletions: number;
+    unknownLineCommits: number;
+    previousCommits: number | null;
+    previousAdditions?: number | null;
+    previousDeletions?: number | null;
+  };
 }
 
 export interface BoardUnchanged {

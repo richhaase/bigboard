@@ -13,8 +13,12 @@ export function runMcp(): void {
     store.close();
   }
 
-  process.once("SIGINT", () => { void stop(); });
-  process.once("SIGTERM", () => { void stop(); });
+  process.once("SIGINT", () => {
+    void stop();
+  });
+  process.once("SIGTERM", () => {
+    void stop();
+  });
   void server.connect(new StdioServerTransport()).catch(() => {
     process.stderr.write("BigBoard could not start its MCP connection.\n");
     store.close();

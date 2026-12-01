@@ -5,21 +5,38 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { test, type TestContext } from "node:test";
-import { collectGitHistory, describeRepository, discoverRepositories, fetchRepository, githubRepository, importNativeSources, probeRepository } from "../src/sources/git";
+import {
+  collectGitHistory,
+  describeRepository,
+  discoverRepositories,
+  fetchRepository,
+  githubRepository,
+  importNativeSources,
+  probeRepository,
+} from "../src/sources/git";
 
 const exec = promisify(execFile);
 async function fixture(t: TestContext, root?: string) {
-  const directory = root ?? await mkdtemp(join(tmpdir(), "bigboard-git-"));
+  const directory = root ?? (await mkdtemp(join(tmpdir(), "bigboard-git-")));
   if (root) await mkdir(directory, { recursive: true });
   else t.after(() => rm(directory, { recursive: true, force: true }));
-  const git = async (args: string[], env: Record<string, string> = {}) => (await exec("git", ["-C", directory, ...args], { env: { ...process.env, ...env }, encoding: "utf8" })).stdout.trim();
+  const git = async (args: string[], env: Record<string, string> = {}) =>
+    (
+      await exec("git", ["-C", directory, ...args], {
+        env: { ...process.env, ...env },
+        encoding: "utf8",
+      })
+    ).stdout.trim();
   await git(["init", "--initial-branch=main", "--quiet"]);
   await git(["config", "user.name", "Contributor A"]);
   await git(["config", "user.email", "alias@example.invalid"]);
   await git(["remote", "add", "origin", "git@github.com:sample/source.git"]);
   const commit = async (subject: string, author = "2026-11-12T12:00:00Z", committer = author) => {
     await git(["add", "--all"]);
-    await git(["commit", "--quiet", "-m", subject], { GIT_AUTHOR_DATE: author, GIT_COMMITTER_DATE: committer });
+    await git(["commit", "--quiet", "-m", subject], {
+      GIT_AUTHOR_DATE: author,
+      GIT_COMMITTER_DATE: committer,
+    });
     return await git(["rev-parse", "HEAD"]);
   };
   const publish = async () => {
@@ -33,16 +50,32 @@ async function fixture(t: TestContext, root?: string) {
 const range = { since: "2026-11-09T00:00:00Z", until: "2026-11-17T00:00:00Z" };
 
 test("GitHub remote parsing rejects credentials and non-GitHub hosts", () => {
-  for (const value of ["git@github.com:Sample/Source.git", "https://github.com/Sample/Source.git", "ssh://git@github.com/Sample/Source/", "git://github.com/Sample/Source"]) assert.equal(githubRepository(value), "sample/source");
-  for (const value of ["https://github.com.evil.invalid/sample/source", "https://secret@github.com/sample/source", "https://github.com/sample/source?token=value", "https://github.com/sample/../source"]) assert.equal(githubRepository(value), null);
+  for (const value of [
+    "git@github.com:Sample/Source.git",
+    "https://github.com/Sample/Source.git",
+    "ssh://git@github.com/Sample/Source/",
+    "git://github.com/Sample/Source",
+  ])
+    assert.equal(githubRepository(value), "sample/source");
+  for (const value of [
+    "https://github.com.evil.invalid/sample/source",
+    "https://secret@github.com/sample/source",
+    "https://github.com/sample/source?token=value",
+    "https://github.com/sample/../source",
+  ])
+    assert.equal(githubRepository(value), null);
 });
 
-test("history uses the remote default revision and author dates without changing the clone", async (t) => {
+test("history uses the remote default revision and author dates without changing the clone", async t => {
   const repo = await fixture(t);
   await writeFile(join(repo.directory, "content.txt"), "initial\n");
   await repo.commit("Before interval", "2026-11-01T12:00:00Z");
   await writeFile(join(repo.directory, "content.txt"), "initial\ninside\n");
-  const included = await repo.commit("Author date inside despite old committer date", "2026-11-12T12:00:00Z", "2026-10-01T12:00:00Z");
+  const included = await repo.commit(
+    "Author date inside despite old committer date",
+    "2026-11-12T12:00:00Z",
+    "2026-10-01T12:00:00Z",
+  );
   await writeFile(join(repo.directory, "later.txt"), "future\n");
   await repo.commit("Author date after interval", "2026-11-20T12:00:00Z");
   const revision = await repo.publish();
@@ -57,19 +90,23 @@ test("history uses the remote default revision and author dates without changing
   assert.equal(result.ref, "refs/remotes/origin/main");
   assert.equal(result.complete, true);
   assert.equal(result.linesComplete, true);
-  assert.deepEqual(result.records.map((record) => record.sha), [included]);
+  assert.deepEqual(
+    result.records.map(record => record.sha),
+    [included],
+  );
   assert.equal(result.records[0].additions, 1);
   assert.equal(result.records[0].deletions, 0);
-  assert.ok(result.records.every((record) => record.sha !== feature));
+  assert.ok(result.records.every(record => record.sha !== feature));
   assert.equal(await repo.git(["status", "--porcelain=v1"]), status);
   assert.equal(await repo.git(["branch", "--show-current"]), "local-feature");
   assert.equal(await repo.git(["rev-parse", "refs/remotes/origin/main"]), revision);
   assert.equal(await readFile(join(repo.directory, ".git", "config"), "utf8"), config);
 });
 
-test("literal filenames and rename records survive numstat while binary lines remain unknown", async (t) => {
+test("literal filenames and rename records survive numstat while binary lines remain unknown", async t => {
   const repo = await fixture(t);
-  const original = "name\twith\nline.txt", renamed = "renamed\nname.txt";
+  const original = "name\twith\nline.txt",
+    renamed = "renamed\nname.txt";
   await writeFile(join(repo.directory, original), "one\ntwo\n");
   const initial = await repo.commit("Add literal filename");
   await repo.git(["mv", original, renamed]);
@@ -79,31 +116,37 @@ test("literal filenames and rename records survive numstat while binary lines re
   await repo.publish();
   const result = await collectGitHistory(await describeRepository(repo.directory), range);
   assert.equal(result.complete, true);
-  assert.equal(result.records.find((record) => record.sha === initial)?.files[0].path, original);
-  assert.equal(result.records.find((record) => record.sha === rename)?.files[0].path, renamed);
-  assert.equal(result.records.find((record) => record.sha === rename)?.additions, 0);
-  assert.equal(result.records.find((record) => record.sha === binary)?.additions, null);
-  assert.equal(result.records.find((record) => record.sha === binary)?.files[0].path, "binary.dat");
+  assert.equal(result.records.find(record => record.sha === initial)?.files[0].path, original);
+  assert.equal(result.records.find(record => record.sha === rename)?.files[0].path, renamed);
+  assert.equal(result.records.find(record => record.sha === rename)?.additions, 0);
+  assert.equal(result.records.find(record => record.sha === binary)?.additions, null);
+  assert.equal(result.records.find(record => record.sha === binary)?.files[0].path, "binary.dat");
   assert.equal(result.linesComplete, false);
   assert.match(result.error ?? "", /Binary/);
 });
 
-test("mailmap comes from the scanned revision rather than dirty worktree data", async (t) => {
+test("mailmap comes from the scanned revision rather than dirty worktree data", async t => {
   const repo = await fixture(t);
   await writeFile(join(repo.directory, "content.txt"), "one\n");
   await repo.commit("Mapped author");
-  await writeFile(join(repo.directory, ".mailmap"), "Contributor Canonical <canonical@example.invalid> <alias@example.invalid>\n");
+  await writeFile(
+    join(repo.directory, ".mailmap"),
+    "Contributor Canonical <canonical@example.invalid> <alias@example.invalid>\n",
+  );
   await repo.commit("Add identity rule", "2026-11-13T12:00:00Z");
   await repo.publish();
-  await writeFile(join(repo.directory, ".mailmap"), "Uncommitted Identity <dirty@example.invalid> <alias@example.invalid>\n");
+  await writeFile(
+    join(repo.directory, ".mailmap"),
+    "Uncommitted Identity <dirty@example.invalid> <alias@example.invalid>\n",
+  );
   const result = await collectGitHistory(await describeRepository(repo.directory), range);
   assert.equal(result.complete, true);
   assert.ok(result.records.length > 0);
-  assert.ok(result.records.every((record) => record.email === "canonical@example.invalid"));
-  assert.ok(result.records.every((record) => record.contributor === "Contributor Canonical"));
+  assert.ok(result.records.every(record => record.email === "canonical@example.invalid"));
+  assert.ok(result.records.every(record => record.contributor === "Contributor Canonical"));
 });
 
-test("large commits retain 25 paths and account for changes outside the sample", async (t) => {
+test("large commits retain 25 paths and account for changes outside the sample", async t => {
   const repo = await fixture(t);
   const paths = Array.from({ length: 26 }, (_, index) => `file-${String(index).padStart(2, "0")}`);
   await Promise.all(paths.map(path => writeFile(join(repo.directory, path), "line\n")));
@@ -114,11 +157,17 @@ test("large commits retain 25 paths and account for changes outside the sample",
   await repo.publish();
   const result = await collectGitHistory(await describeRepository(repo.directory), range);
   const text = result.records.find(record => record.sha === textCommit)!;
-  assert.deepEqual(text.files.map(file => file.path), paths.slice(0, 25));
+  assert.deepEqual(
+    text.files.map(file => file.path),
+    paths.slice(0, 25),
+  );
   assert.equal(text.filesTruncated, true);
   assert.equal(text.additions, 26);
   const binary = result.records.find(record => record.sha === binaryCommit)!;
-  assert.deepEqual(binary.files.map(file => file.path), paths.slice(0, 25));
+  assert.deepEqual(
+    binary.files.map(file => file.path),
+    paths.slice(0, 25),
+  );
   assert.equal(binary.filesTruncated, true);
   assert.equal(binary.additions, null);
   assert.equal(binary.deletions, null);
@@ -126,7 +175,7 @@ test("large commits retain 25 paths and account for changes outside the sample",
   assert.match(result.error ?? "", /Binary/);
 });
 
-test("partial clones expose unknown lines and unavailable default refs never use HEAD", async (t) => {
+test("partial clones expose unknown lines and unavailable default refs never use HEAD", async t => {
   const repo = await fixture(t);
   await writeFile(join(repo.directory, "content.txt"), "one\n");
   await repo.commit("Available commit");
@@ -148,7 +197,7 @@ test("partial clones expose unknown lines and unavailable default refs never use
   assert.match(failed.error ?? "", /default branch/);
 });
 
-test("shallow history remains explicitly incomplete", async (t) => {
+test("shallow history remains explicitly incomplete", async t => {
   const repo = await fixture(t);
   await writeFile(join(repo.directory, "content.txt"), "one\n");
   const initial = await repo.commit("Available shallow root");
@@ -161,7 +210,7 @@ test("shallow history remains explicitly incomplete", async (t) => {
   assert.match(result.error ?? "", /Shallow/);
 });
 
-test("native import honors selection and exclusions and reports missing clones", async (t) => {
+test("native import honors selection and exclusions and reports missing clones", async t => {
   const root = await mkdtemp(join(tmpdir(), "bigboard-native-import-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const repo = await fixture(t, join(root, "sources", "source"));
@@ -178,12 +227,22 @@ test("native import honors selection and exclusions and reports missing clones",
   const previous = process.env.BIGBOARD_CONFIG_ROOT;
   process.env.BIGBOARD_CONFIG_ROOT = settings;
   try {
-    await writeFile(join(settings, "config.json"), JSON.stringify({ sourceRoots: [join(root, "sources")], repositories: ["sample/source", "sample/other"], exclude: ["other"] }));
+    await writeFile(
+      join(settings, "config.json"),
+      JSON.stringify({
+        sourceRoots: [join(root, "sources")],
+        repositories: ["sample/source", "sample/other"],
+        exclude: ["other"],
+      }),
+    );
     const imported = await importNativeSources();
     assert.equal(imported.length, 1);
     assert.equal(imported[0].id, "sample/source");
     assert.equal(imported[0].path, await realpath(repo.directory));
-    await writeFile(join(settings, "config.json"), JSON.stringify({ sourceRoots: [join(root, "sources")], repositories: ["sample/missing"] }));
+    await writeFile(
+      join(settings, "config.json"),
+      JSON.stringify({ sourceRoots: [join(root, "sources")], repositories: ["sample/missing"] }),
+    );
     await assert.rejects(importNativeSources(), /no discoverable local clone/);
   } finally {
     if (previous === undefined) delete process.env.BIGBOARD_CONFIG_ROOT;
@@ -191,7 +250,7 @@ test("native import honors selection and exclusions and reports missing clones",
   }
 });
 
-test("upstream wins over origin and identity changes require reconfiguration", async (t) => {
+test("upstream wins over origin and identity changes require reconfiguration", async t => {
   const repo = await fixture(t);
   await writeFile(join(repo.directory, "content.txt"), "one\n");
   await repo.commit("Source commit");
@@ -206,7 +265,7 @@ test("upstream wins over origin and identity changes require reconfiguration", a
   assert.match(changed.error ?? "", /identity changed/);
 });
 
-test("discovery finds GitHub clones with a known default branch and reports when a clone was last fetched", async (t) => {
+test("discovery finds GitHub clones with a known default branch and reports when a clone was last fetched", async t => {
   const root = await mkdtemp(join(tmpdir(), "bigboard-discovery-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const repo = await fixture(t, join(root, "work", "source"));
@@ -214,12 +273,25 @@ test("discovery finds GitHub clones with a known default branch and reports when
   await repo.commit("Discoverable source");
   await repo.publish();
   const unpublished = await fixture(t, join(root, "work", "nested", "unpublished"));
-  await unpublished.git(["remote", "set-url", "origin", "https://github.com/sample/unpublished.git"]);
+  await unpublished.git([
+    "remote",
+    "set-url",
+    "origin",
+    "https://github.com/sample/unpublished.git",
+  ]);
   const elsewhere = await fixture(t, join(root, "work", "elsewhere"));
-  await elsewhere.git(["remote", "set-url", "origin", "https://example.invalid/sample/elsewhere.git"]);
+  await elsewhere.git([
+    "remote",
+    "set-url",
+    "origin",
+    "https://example.invalid/sample/elsewhere.git",
+  ]);
   await mkdir(join(root, "work", "node_modules", "ignored"), { recursive: true });
   const found = await discoverRepositories([join(root, "work")]);
-  assert.deepEqual(found.map(item => [item.id, item.path, item.defaultBranch]), [["sample/source", await realpath(repo.directory), "main"]]);
+  assert.deepEqual(
+    found.map(item => [item.id, item.path, item.defaultBranch]),
+    [["sample/source", await realpath(repo.directory), "main"]],
+  );
   await assert.rejects(discoverRepositories(["relative/path"]), /absolute folders/);
   await assert.rejects(discoverRepositories([]), /absolute folders/);
   const before = await collectGitHistory(found[0], range);
@@ -237,27 +309,69 @@ async function fetchable(t: TestContext) {
   await upstream.git(["tag", "release"]);
   await upstream.git(["branch", "side"]);
   const repo = await fixture(t);
-  await repo.git(["fetch", "--quiet", "--no-tags", upstream.directory, "+refs/heads/main:refs/remotes/origin/main"]);
+  await repo.git([
+    "fetch",
+    "--quiet",
+    "--no-tags",
+    upstream.directory,
+    "+refs/heads/main:refs/remotes/origin/main",
+  ]);
   await repo.git(["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"]);
   await repo.git(["switch", "--quiet", "-c", "main", "origin/main"]);
   await rm(join(repo.directory, ".git", "FETCH_HEAD"));
   const home = await mkdtemp(join(tmpdir(), "bigboard-git-home-"));
   t.after(() => rm(home, { recursive: true, force: true }));
-  const script = async (name: string, body: string) => { const path = join(home, name); await writeFile(path, `#!/bin/sh\n${body}\n`); await chmod(path, 0o755); return path; };
-  const transport = await script("transport", `[ "$1" = "-G" ] && exit 1\necho "$*" >> "${join(home, "transport.calls")}"\nexec git upload-pack "${upstream.directory}"`);
+  const script = async (name: string, body: string) => {
+    const path = join(home, name);
+    await writeFile(path, `#!/bin/sh\n${body}\n`);
+    await chmod(path, 0o755);
+    return path;
+  };
+  const transport = await script(
+    "transport",
+    `[ "$1" = "-G" ] && exit 1\necho "$*" >> "${join(home, "transport.calls")}"\nexec git upload-pack "${upstream.directory}"`,
+  );
   const marker = join(home, "marker");
   const intruder = await script("intruder", `echo ran >> "${marker}"\nexit 1`);
   await writeFile(join(home, "gitconfig"), `[core]\n\tsshCommand = ${transport}\n`);
-  const saved = new Map(["GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "GIT_SSH_COMMAND", "GIT_SSH", "GIT_ASKPASS", "SSH_ASKPASS", "GIT_DIR"].map(name => [name, process.env[name]] as const));
-  t.after(() => { for (const [name, value] of saved) { if (value === undefined) delete process.env[name]; else process.env[name] = value; } });
+  const saved = new Map(
+    [
+      "GIT_CONFIG_GLOBAL",
+      "GIT_CONFIG_NOSYSTEM",
+      "GIT_SSH_COMMAND",
+      "GIT_SSH",
+      "GIT_ASKPASS",
+      "SSH_ASKPASS",
+      "GIT_DIR",
+    ].map(name => [name, process.env[name]] as const),
+  );
+  t.after(() => {
+    for (const [name, value] of saved) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  });
   for (const name of saved.keys()) delete process.env[name];
   process.env.GIT_CONFIG_GLOBAL = join(home, "gitconfig");
   process.env.GIT_CONFIG_NOSYSTEM = "1";
-  const ran = async (path: string) => readFile(path, "utf8").then(() => true, () => false);
-  return { upstream, repo, first, home, marker, intruder, ran, source: await describeRepository(repo.directory) };
+  const ran = async (path: string) =>
+    readFile(path, "utf8").then(
+      () => true,
+      () => false,
+    );
+  return {
+    upstream,
+    repo,
+    first,
+    home,
+    marker,
+    intruder,
+    ran,
+    source: await describeRepository(repo.directory),
+  };
 }
 
-test("fetching updates only the default branch's tracking ref and leaves the rest of the clone alone", async (t) => {
+test("fetching updates only the default branch's tracking ref and leaves the rest of the clone alone", async t => {
   const { upstream, repo, first, source } = await fetchable(t);
   await writeFile(join(repo.directory, "content.txt"), "one\nlocal edit\n");
   await writeFile(join(upstream.directory, "content.txt"), "one\ntwo\n");
@@ -268,8 +382,14 @@ test("fetching updates only the default branch's tracking ref and leaves the res
   assert.equal(await fetchRepository(source), true);
   const probe = await probeRepository(source);
   assert.equal(probe.revision, second);
-  assert.ok(Math.abs(Date.parse(probe.fetchedAt!) - Date.now()) < 60_000, `fetch time ${probe.fetchedAt}`);
-  assert.equal(await repo.git(["for-each-ref", "--format=%(refname) %(objectname)"]), `refs/heads/main ${first}\nrefs/remotes/origin/HEAD ${second}\nrefs/remotes/origin/main ${second}`);
+  assert.ok(
+    Math.abs(Date.parse(probe.fetchedAt!) - Date.now()) < 60_000,
+    `fetch time ${probe.fetchedAt}`,
+  );
+  assert.equal(
+    await repo.git(["for-each-ref", "--format=%(refname) %(objectname)"]),
+    `refs/heads/main ${first}\nrefs/remotes/origin/HEAD ${second}\nrefs/remotes/origin/main ${second}`,
+  );
   assert.equal(await repo.git(["rev-parse", "HEAD"]), first);
   assert.equal(await repo.git(["status", "--porcelain=v1"]), "M content.txt");
   assert.equal(await readFile(join(repo.directory, ".git", "config"), "utf8"), config);
@@ -281,7 +401,7 @@ test("fetching updates only the default branch's tracking ref and leaves the res
   assert.equal(await fetchRepository({ ...source, defaultBranch: "side" }), false);
 });
 
-test("a clone's own configuration and hooks cannot run commands or redirect the fetch", async (t) => {
+test("a clone's own configuration and hooks cannot run commands or redirect the fetch", async t => {
   const { upstream, repo, first, home, marker, intruder, ran, source } = await fetchable(t);
   await writeFile(join(upstream.directory, "content.txt"), "one\ntwo\n");
   const second = await upstream.commit("Second upstream commit");
@@ -291,9 +411,16 @@ test("a clone's own configuration and hooks cannot run commands or redirect the 
   await chmod(hook, 0o755);
 
   const refused: Array<[string, string]> = [
-    ["core.sshCommand", intruder], ["core.askPass", intruder], ["core.gitProxy", intruder], ["credential.helper", `!${intruder}`],
-    ["credential.https://github.com.helper", `!${intruder}`], [`url.${upstream.directory}.insteadOf`, "git@github.com:sample/source.git"],
-    ["remote.origin.uploadpack", intruder], ["protocol.file.allow", "always"], ["http.proxy", "http://proxy.invalid"], ["fetch.bundleURI", "https://bundle.invalid/x"],
+    ["core.sshCommand", intruder],
+    ["core.askPass", intruder],
+    ["core.gitProxy", intruder],
+    ["credential.helper", `!${intruder}`],
+    ["credential.https://github.com.helper", `!${intruder}`],
+    [`url.${upstream.directory}.insteadOf`, "git@github.com:sample/source.git"],
+    ["remote.origin.uploadpack", intruder],
+    ["protocol.file.allow", "always"],
+    ["http.proxy", "http://proxy.invalid"],
+    ["fetch.bundleURI", "https://bundle.invalid/x"],
   ];
   for (const [key, value] of refused) {
     await repo.git(["config", key, value]);
@@ -311,7 +438,10 @@ test("a clone's own configuration and hooks cannot run commands or redirect the 
   assert.equal(await fetchRepository(source), false, "plain http remote");
   await repo.git(["remote", "set-url", "origin", "git@github.com:sample/source.git"]);
   await mkdir(join(repo.directory, "planted"));
-  await writeFile(join(repo.directory, "planted", "reference-transaction"), `#!/bin/sh\necho ran >> "${marker}"\n`);
+  await writeFile(
+    join(repo.directory, "planted", "reference-transaction"),
+    `#!/bin/sh\necho ran >> "${marker}"\n`,
+  );
   await chmod(join(repo.directory, "planted", "reference-transaction"), 0o755);
   await repo.git(["config", "core.hooksPath", join(repo.directory, "planted")]);
   await repo.git(["config", "core.fsmonitor", intruder]);

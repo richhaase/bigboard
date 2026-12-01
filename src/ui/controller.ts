@@ -1,5 +1,18 @@
 import { BoardError } from "../errors";
-import type { ActivityRecord, AreaTotal, AreasResult, BoardHighlight, BoardQuery, BoardSnapshot, BoardUnchanged, BoardViewMode, EvidenceResult, PeopleResult, PersonSummary, SelectionContext } from "../shared";
+import type {
+  ActivityRecord,
+  AreaTotal,
+  AreasResult,
+  BoardHighlight,
+  BoardQuery,
+  BoardSnapshot,
+  BoardUnchanged,
+  BoardViewMode,
+  EvidenceResult,
+  PeopleResult,
+  PersonSummary,
+  SelectionContext,
+} from "../shared";
 import { OPEN_WAIT_SECONDS } from "../shared";
 
 export type { BoardViewMode } from "../shared";
@@ -48,8 +61,13 @@ export interface BoardViewState {
   notice: string | null;
 }
 
-export function selectionContext(snapshot: BoardSnapshot, bucketStart: string | null, view: BoardViewMode = "activity"): SelectionContext {
-  const bucket = view === "activity" ? snapshot.buckets.find((item) => item.start === bucketStart) : undefined;
+export function selectionContext(
+  snapshot: BoardSnapshot,
+  bucketStart: string | null,
+  view: BoardViewMode = "activity",
+): SelectionContext {
+  const bucket =
+    view === "activity" ? snapshot.buckets.find(item => item.start === bucketStart) : undefined;
   return {
     boardId: snapshot.boardId,
     revision: snapshot.revision,
@@ -59,26 +77,46 @@ export function selectionContext(snapshot: BoardSnapshot, bucketStart: string | 
     view,
     bucketStart: bucket?.start ?? null,
     recordIds: bucket?.recordIds.slice(0, 100) ?? [],
-    recordIdsTruncated: bucket?.recordIdsTruncated === true || (bucket?.recordIds.length ?? 0) > 100,
+    recordIdsTruncated:
+      bucket?.recordIdsTruncated === true || (bucket?.recordIds.length ?? 0) > 100,
   };
 }
 
 function toolError(result: ToolResult): void {
-  if (result.isError) throw new Error(result.content?.find((item) => item.type === "text")?.text ?? "BigBoard could not complete the request.");
+  if (result.isError)
+    throw new Error(
+      result.content?.find(item => item.type === "text")?.text ??
+        "BigBoard could not complete the request.",
+    );
 }
 
 function isBoard(value: unknown): value is BoardSnapshot {
   const board = value as BoardSnapshot | null | undefined;
-  return Boolean(board && typeof board === "object" && typeof board.boardId === "string" && typeof board.revision === "number" &&
-    typeof board.snapshotId === "string" && Array.isArray(board.buckets) && board.query &&
-    board.scope && board.coverage && board.totals && board.configuration);
+  return Boolean(
+    board &&
+      typeof board === "object" &&
+      typeof board.boardId === "string" &&
+      typeof board.revision === "number" &&
+      typeof board.snapshotId === "string" &&
+      Array.isArray(board.buckets) &&
+      board.query &&
+      board.scope &&
+      board.coverage &&
+      board.totals &&
+      board.configuration,
+  );
 }
 
 export function boardInResult(result: ToolResult): BoardSnapshot | undefined {
   if (result.isError) return undefined;
   if (isBoard(result.structuredContent)) return result.structuredContent;
   for (const item of result.content ?? []) {
-    if (item.type !== "text" || typeof item.text !== "string" || !item.text.trimStart().startsWith("{")) continue;
+    if (
+      item.type !== "text" ||
+      typeof item.text !== "string" ||
+      !item.text.trimStart().startsWith("{")
+    )
+      continue;
     try {
       const parsed: unknown = JSON.parse(item.text);
       if (isBoard(parsed)) return parsed;
@@ -90,17 +128,37 @@ export function boardInResult(result: ToolResult): BoardSnapshot | undefined {
 export function snapshotFromResult(result: ToolResult): BoardSnapshot {
   toolError(result);
   const value = boardInResult(result);
-  if (!value) throw new Error("BigBoard returned an unreadable board. Reopen it from the conversation.");
+  if (!value)
+    throw new Error("BigBoard returned an unreadable board. Reopen it from the conversation.");
   return value;
 }
 
 export class BoardController {
   private state: BoardViewState = {
-    snapshot: null, view: "activity", metric: "commits", areas: [], areasSampled: false, selectedBucket: null,
-    selectedPersonId: null, people: [], totalPeople: 0, peopleNextCursor: null, peopleLoading: false,
-    records: [], totalRecords: 0, nextCursor: null,
-    phase: "connecting", busy: false, sourceRefreshing: false, sourceRefreshPreviousId: null, evidenceLoading: false,
-    contextReady: false, contextFailed: false, local: false, error: null, notice: null,
+    snapshot: null,
+    view: "activity",
+    metric: "commits",
+    areas: [],
+    areasSampled: false,
+    selectedBucket: null,
+    selectedPersonId: null,
+    people: [],
+    totalPeople: 0,
+    peopleNextCursor: null,
+    peopleLoading: false,
+    records: [],
+    totalRecords: 0,
+    nextCursor: null,
+    phase: "connecting",
+    busy: false,
+    sourceRefreshing: false,
+    sourceRefreshPreviousId: null,
+    evidenceLoading: false,
+    contextReady: false,
+    contextFailed: false,
+    local: false,
+    error: null,
+    notice: null,
   };
   private listeners = new Set<() => void>();
   private connected = false;
@@ -118,7 +176,11 @@ export class BoardController {
   private openingTimer: ReturnType<typeof setTimeout> | null = null;
   private refreshError: string | null = null;
 
-  constructor(private bridge: BoardBridge, private pollMilliseconds = 2000, private openingWaitMilliseconds = OPENING_WAIT_MILLISECONDS) {
+  constructor(
+    private bridge: BoardBridge,
+    private pollMilliseconds = 2000,
+    private openingWaitMilliseconds = OPENING_WAIT_MILLISECONDS,
+  ) {
     bridge.onLocalMode = () => this.setState({ local: true, error: null });
   }
 
@@ -132,17 +194,29 @@ export class BoardController {
   private setState(patch: Partial<BoardViewState>): void {
     if (this.destroyed) return;
     this.state = { ...this.state, ...patch };
-    this.listeners.forEach((listener) => listener());
+    this.listeners.forEach(listener => listener());
   }
 
   private clearEvidence(patch: Partial<BoardViewState> = {}): void {
     this.evidenceSequence += 1;
-    this.setState({ records: [], totalRecords: 0, nextCursor: null, evidenceLoading: false, ...patch });
+    this.setState({
+      records: [],
+      totalRecords: 0,
+      nextCursor: null,
+      evidenceLoading: false,
+      ...patch,
+    });
   }
 
   private clearPeople(): void {
     this.peopleSequence += 1;
-    this.setState({ people: [], totalPeople: 0, peopleNextCursor: null, peopleLoading: false, selectedPersonId: null });
+    this.setState({
+      people: [],
+      totalPeople: 0,
+      peopleNextCursor: null,
+      peopleLoading: false,
+      selectedPersonId: null,
+    });
   }
 
   private context(): SelectionContext | null {
@@ -156,7 +230,13 @@ export class BoardController {
         commits: snapshot.totals.commits,
         previousCommits: snapshot.totals.previousCommits,
         repositories: (snapshot.repositories ?? []).slice(0, 5),
-        people: this.state.people.slice(0, 5).map(person => ({ name: person.name, commits: person.commits, previousCommits: person.previousCommits ?? null })),
+        people: this.state.people
+          .slice(0, 5)
+          .map(person => ({
+            name: person.name,
+            commits: person.commits,
+            previousCommits: person.previousCommits ?? null,
+          })),
         highlights: snapshot.highlights ?? [],
       },
       ...(this.state.view === "people" ? { personId: this.state.selectedPersonId } : {}),
@@ -165,10 +245,18 @@ export class BoardController {
 
   async start(): Promise<void> {
     try {
-      await this.bridge.connect((result) => {
-        try { this.acceptSnapshot(snapshotFromResult(result)); }
-        catch (error) { this.setState({ error: this.errorMessage(error) }); }
-      }, () => { void this.destroy(false); });
+      await this.bridge.connect(
+        result => {
+          try {
+            this.acceptSnapshot(snapshotFromResult(result));
+          } catch (error) {
+            this.setState({ error: this.errorMessage(error) });
+          }
+        },
+        () => {
+          void this.destroy(false);
+        },
+      );
       if (this.destroyed) return;
       this.connected = true;
       if (this.state.snapshot) {
@@ -185,36 +273,66 @@ export class BoardController {
       }
       if (this.pollMilliseconds > 0) {
         this.poll = setInterval(() => {
-          if (typeof document === "undefined" || document.visibilityState !== "hidden") void this.refresh(this.state.snapshot?.snapshotId);
+          if (typeof document === "undefined" || document.visibilityState !== "hidden")
+            void this.refresh(this.state.snapshot?.snapshotId);
         }, this.pollMilliseconds);
       }
     } catch {
-      this.setState({ error: "BigBoard could not connect to this conversation. Reopen the board to try again." });
+      this.setState({
+        error: "BigBoard could not connect to this conversation. Reopen the board to try again.",
+      });
     }
   }
 
   acceptSnapshot(snapshot: BoardSnapshot): void {
     if (this.destroyed) return;
     const previous = this.state.snapshot;
-    if (previous && (previous.boardId !== snapshot.boardId || snapshot.revision < previous.revision)) return;
+    if (
+      previous &&
+      (previous.boardId !== snapshot.boardId || snapshot.revision < previous.revision)
+    )
+      return;
     if (previous?.refresh && snapshot.refresh) {
       const prior = previous.refresh;
       const incoming = snapshot.refresh;
-      if (incoming.startedAt < prior.startedAt || (incoming.id === prior.id &&
-          (incoming.updatedAt < prior.updatedAt || (prior.status !== "running" && incoming.status === "running") ||
-          incoming.git.completedRepositories < prior.git.completedRepositories))) return;
+      if (
+        incoming.startedAt < prior.startedAt ||
+        (incoming.id === prior.id &&
+          (incoming.updatedAt < prior.updatedAt ||
+            (prior.status !== "running" && incoming.status === "running") ||
+            incoming.git.completedRepositories < prior.git.completedRepositories))
+      )
+        return;
     }
-    const openingView = snapshot.initialView === "activity" || snapshot.initialView === "people" ? snapshot.initialView : undefined;
-    const view = !previous && this.viewChosen ? this.state.view : openingView ?? this.state.view;
+    const openingView =
+      snapshot.initialView === "activity" || snapshot.initialView === "people"
+        ? snapshot.initialView
+        : undefined;
+    const view = !previous && this.viewChosen ? this.state.view : (openingView ?? this.state.view);
     if (previous?.snapshotId === snapshot.snapshotId) {
-      if (snapshot.refresh && JSON.stringify(previous.refresh) !== JSON.stringify(snapshot.refresh)) this.setState({ snapshot });
+      if (snapshot.refresh && JSON.stringify(previous.refresh) !== JSON.stringify(snapshot.refresh))
+        this.setState({ snapshot });
       if (view !== this.state.view) void this.setView(view);
       return;
     }
-    const selectedBucket = snapshot.buckets.some((bucket) => bucket.start === this.state.selectedBucket) ? this.state.selectedBucket : null;
+    const selectedBucket = snapshot.buckets.some(
+      bucket => bucket.start === this.state.selectedBucket,
+    )
+      ? this.state.selectedBucket
+      : null;
     this.clearPeople();
     this.areasSequence += 1;
-    this.clearEvidence({ snapshot, view, selectedBucket, areas: [], areasSampled: false, phase: "ready", contextReady: false, contextFailed: false, ...(previous ? {} : { error: null, notice: null }) });
+    this.clearEvidence({
+      snapshot,
+      view,
+      selectedBucket,
+      areas: [],
+      areasSampled: false,
+      phase: "ready",
+      contextReady: false,
+      contextFailed: false,
+      ...(previous ? {} : { error: null, notice: null }),
+    });
     void this.activateView();
   }
 
@@ -229,10 +347,14 @@ export class BoardController {
     this.syncing = true;
     try {
       await this.readLatestBoard(snapshot.boardId, knownSnapshotId);
-      if (this.refreshError !== null && this.state.error === this.refreshError) this.setState({ error: null });
+      if (this.refreshError !== null && this.state.error === this.refreshError)
+        this.setState({ error: null });
       this.refreshError = null;
     } catch (error) {
-      this.refreshError = error instanceof BoardError && error.code === "stale_panel" ? error.message : "The board could not refresh. Your last view is still here. Try again.";
+      this.refreshError =
+        error instanceof BoardError && error.code === "stale_panel"
+          ? error.message
+          : "The board could not refresh. Your last view is still here. Try again.";
       this.setState({ error: this.refreshError });
     } finally {
       this.syncing = false;
@@ -242,13 +364,17 @@ export class BoardController {
   private async readLatestBoard(boardId: string, knownSnapshotId?: string): Promise<void> {
     const sequence = ++this.boardReadSequence;
     try {
-      const result = await this.bridge.callTool("read_board", { board_id: boardId, ...(knownSnapshotId ? { known_snapshot_id: knownSnapshotId } : {}) });
+      const result = await this.bridge.callTool("read_board", {
+        board_id: boardId,
+        ...(knownSnapshotId ? { known_snapshot_id: knownSnapshotId } : {}),
+      });
       if (sequence !== this.boardReadSequence || this.destroyed) return;
       const current = this.state.snapshot;
       if (knownSnapshotId && knownSnapshotId !== current?.snapshotId) return;
       const update = result.structuredContent as BoardUnchanged | undefined;
       if (!result.isError && update?.unchanged === true) {
-        if (!current || update.snapshotId !== knownSnapshotId) throw new Error("BigBoard returned an unexpected snapshot.");
+        if (!current || update.snapshotId !== knownSnapshotId)
+          throw new Error("BigBoard returned an unexpected snapshot.");
         this.acceptSnapshot({ ...current, initialView: undefined, refresh: update.refresh });
       } else {
         this.acceptSnapshot(snapshotFromResult(result));
@@ -259,9 +385,21 @@ export class BoardController {
   }
 
   async refreshSources(): Promise<void> {
-    if (!this.connected || this.state.busy || this.destroyed || this.state.snapshot?.refresh?.status === "running") return;
+    if (
+      !this.connected ||
+      this.state.busy ||
+      this.destroyed ||
+      this.state.snapshot?.refresh?.status === "running"
+    )
+      return;
     this.boardReadSequence += 1;
-    this.setState({ busy: true, sourceRefreshing: true, sourceRefreshPreviousId: this.state.snapshot?.refresh?.id ?? null, error: null, notice: null });
+    this.setState({
+      busy: true,
+      sourceRefreshing: true,
+      sourceRefreshPreviousId: this.state.snapshot?.refresh?.id ?? null,
+      error: null,
+      notice: null,
+    });
     try {
       toolError(await this.bridge.callTool("refresh_sources", {}));
       const snapshot = this.state.snapshot;
@@ -271,8 +409,9 @@ export class BoardController {
       this.setState({ error: this.errorMessage(error) });
       const snapshot = this.state.snapshot;
       if (snapshot) {
-        try { await this.readLatestBoard(snapshot.boardId); }
-        catch {}
+        try {
+          await this.readLatestBoard(snapshot.boardId);
+        } catch {}
       }
     } finally {
       this.setState({ busy: false, sourceRefreshing: false });
@@ -285,19 +424,29 @@ export class BoardController {
     try {
       await this.bridge.sendMessage("Refresh BigBoard's sources, then reopen this board.");
       this.setState({ notice: "Refresh requested in the conversation." });
-    } catch (error) { this.setState({ error: this.errorMessage(error) }); }
-    finally { this.setState({ busy: false }); }
+    } catch (error) {
+      this.setState({ error: this.errorMessage(error) });
+    } finally {
+      this.setState({ busy: false });
+    }
   }
 
   async requestReopen(): Promise<void> {
     if (!this.connected || this.state.busy || this.state.snapshot) return;
     this.setState({ busy: true, error: null, notice: null });
     try {
-      await this.bridge.sendMessage("The BigBoard panel did not receive its board. Reopen the board you last opened.");
+      await this.bridge.sendMessage(
+        "The BigBoard panel did not receive its board. Reopen the board you last opened.",
+      );
       if (!this.state.snapshot) this.setState({ notice: "Reopen requested in the conversation." });
     } catch {
-      if (!this.state.snapshot) this.setState({ error: "The panel could not send a message. Ask your agent to reopen BigBoard." });
-    } finally { this.setState({ busy: false }); }
+      if (!this.state.snapshot)
+        this.setState({
+          error: "The panel could not send a message. Ask your agent to reopen BigBoard.",
+        });
+    } finally {
+      this.setState({ busy: false });
+    }
   }
 
   async showHighlight(highlight: BoardHighlight): Promise<void> {
@@ -307,8 +456,14 @@ export class BoardController {
 
   async retry(): Promise<void> {
     this.setState({ error: null, notice: null });
-    if (!this.connected) { await this.start(); return; }
-    if (!this.state.snapshot) { await this.requestReopen(); return; }
+    if (!this.connected) {
+      await this.start();
+      return;
+    }
+    if (!this.state.snapshot) {
+      await this.requestReopen();
+      return;
+    }
     await this.refresh();
     if (this.state.view === "people" && this.state.people.length) {
       if (this.state.peopleNextCursor) await this.loadPeople(true);
@@ -322,18 +477,34 @@ export class BoardController {
     if (!snapshot || this.state.busy || !this.connected) return;
     this.setState({ busy: true, error: null, notice: null });
     try {
-      this.acceptSnapshot(snapshotFromResult(await this.bridge.callTool("update_board", { board_id: snapshot.boardId, expected_revision: snapshot.revision, ...patch })));
+      this.acceptSnapshot(
+        snapshotFromResult(
+          await this.bridge.callTool("update_board", {
+            board_id: snapshot.boardId,
+            expected_revision: snapshot.revision,
+            ...patch,
+          }),
+        ),
+      );
     } catch (error) {
       this.setState({ error: this.errorMessage(error) });
       await this.refresh();
-    } finally { this.setState({ busy: false }); }
+    } finally {
+      this.setState({ busy: false });
+    }
   }
 
   async setMetric(metric: "commits" | "lines"): Promise<void> {
     if (this.destroyed || metric === this.state.metric) return;
     if (this.state.view === "people") {
       this.clearPeople();
-      this.clearEvidence({ metric, contextReady: false, contextFailed: false, error: null, notice: null });
+      this.clearEvidence({
+        metric,
+        contextReady: false,
+        contextFailed: false,
+        error: null,
+        notice: null,
+      });
       await this.activateView();
       return;
     }
@@ -346,20 +517,44 @@ export class BoardController {
     this.viewChosen = true;
     if (view === this.state.view) return;
     this.clearPeople();
-    this.clearEvidence({ view, contextReady: false, contextFailed: false, error: null, notice: null });
+    this.clearEvidence({
+      view,
+      contextReady: false,
+      contextFailed: false,
+      error: null,
+      notice: null,
+    });
     await this.activateView();
   }
 
   async selectBucket(start: string | null): Promise<void> {
     const snapshot = this.state.snapshot;
-    if (!snapshot || this.state.view !== "activity" || (start && !snapshot.buckets.some((bucket) => bucket.start === start))) return;
-    this.clearEvidence({ selectedBucket: start, contextReady: false, contextFailed: false, error: null, notice: null });
+    if (
+      !snapshot ||
+      this.state.view !== "activity" ||
+      (start && !snapshot.buckets.some(bucket => bucket.start === start))
+    )
+      return;
+    this.clearEvidence({
+      selectedBucket: start,
+      contextReady: false,
+      contextFailed: false,
+      error: null,
+      notice: null,
+    });
     await Promise.all([this.loadEvidence(), this.shareSelection()]);
   }
 
   async selectPerson(id: string | null): Promise<void> {
-    if (this.state.view !== "people" || (id && !this.state.people.some(person => person.id === id))) return;
-    this.clearEvidence({ selectedPersonId: id, contextReady: false, contextFailed: false, error: null, notice: null });
+    if (this.state.view !== "people" || (id && !this.state.people.some(person => person.id === id)))
+      return;
+    this.clearEvidence({
+      selectedPersonId: id,
+      contextReady: false,
+      contextFailed: false,
+      error: null,
+      notice: null,
+    });
     await Promise.all([this.loadEvidence(), this.shareSelection()]);
   }
 
@@ -379,35 +574,69 @@ export class BoardController {
 
   private async loadAreas(): Promise<void> {
     const snapshot = this.state.snapshot;
-    if (this.state.view !== "activity" || this.state.local || this.state.areas.length || !snapshot || !this.connected || this.destroyed || !snapshot.collectedAt || !snapshot.totals.commits) return;
+    if (
+      this.state.view !== "activity" ||
+      this.state.local ||
+      this.state.areas.length ||
+      !snapshot ||
+      !this.connected ||
+      this.destroyed ||
+      !snapshot.collectedAt ||
+      !snapshot.totals.commits
+    )
+      return;
     const sequence = ++this.areasSequence;
     try {
-      const result = await this.bridge.callTool("query_areas", { board_id: snapshot.boardId, snapshot_id: snapshot.snapshotId });
+      const result = await this.bridge.callTool("query_areas", {
+        board_id: snapshot.boardId,
+        snapshot_id: snapshot.snapshotId,
+      });
       if (sequence !== this.areasSequence || this.destroyed || result.isError) return;
       const areas = result.structuredContent as AreasResult | undefined;
-      if (areas?.snapshotId === snapshot.snapshotId && Array.isArray(areas.areas)) this.setState({ areas: areas.areas, areasSampled: areas.sampled === true });
+      if (areas?.snapshotId === snapshot.snapshotId && Array.isArray(areas.areas))
+        this.setState({ areas: areas.areas, areasSampled: areas.sampled === true });
     } catch {}
   }
 
   private async loadPeople(append = false): Promise<void> {
     const snapshot = this.state.snapshot;
-    if (this.state.view !== "people" || !snapshot || !this.connected || this.destroyed || !snapshot.collectedAt || !snapshot.configuration.repositories.length) return;
+    if (
+      this.state.view !== "people" ||
+      !snapshot ||
+      !this.connected ||
+      this.destroyed ||
+      !snapshot.collectedAt ||
+      !snapshot.configuration.repositories.length
+    )
+      return;
     const cursor = append ? this.state.peopleNextCursor : null;
     const metric = this.state.metric;
     const sequence = ++this.peopleSequence;
     this.setState({ peopleLoading: true });
     try {
-      const result = await this.bridge.callTool("query_people", { board_id: snapshot.boardId, snapshot_id: snapshot.snapshotId, ...(cursor ? { cursor } : {}), ...(metric === "lines" ? { sort: "lines" } : {}) });
+      const result = await this.bridge.callTool("query_people", {
+        board_id: snapshot.boardId,
+        snapshot_id: snapshot.snapshotId,
+        ...(cursor ? { cursor } : {}),
+        ...(metric === "lines" ? { sort: "lines" } : {}),
+      });
       if (sequence !== this.peopleSequence || this.destroyed) return;
       toolError(result);
       const people = result.structuredContent as PeopleResult | undefined;
-      if (people?.snapshotId !== snapshot.snapshotId || !Array.isArray(people.people)) throw new Error("The people view changed. Refresh the board and try again.");
+      if (people?.snapshotId !== snapshot.snapshotId || !Array.isArray(people.people))
+        throw new Error("The people view changed. Refresh the board and try again.");
       const rows = append ? [...this.state.people, ...people.people] : people.people;
       const first = this.state.people.length === 0;
-      this.setState({ people: [...new Map(rows.map(person => [person.id, person])).values()], totalPeople: people.totalPeople, peopleNextCursor: people.nextCursor, peopleLoading: false });
+      this.setState({
+        people: [...new Map(rows.map(person => [person.id, person])).values()],
+        totalPeople: people.totalPeople,
+        peopleNextCursor: people.nextCursor,
+        peopleLoading: false,
+      });
       if (first && people.people.length) void this.shareSelection();
     } catch (error) {
-      if (sequence === this.peopleSequence) this.setState({ error: this.errorMessage(error), peopleLoading: false });
+      if (sequence === this.peopleSequence)
+        this.setState({ error: this.errorMessage(error), peopleLoading: false });
     }
   }
 
@@ -416,13 +645,22 @@ export class BoardController {
     const view = this.state.view;
     const bucketStart = view === "activity" ? this.state.selectedBucket : null;
     const personId = view === "people" ? this.state.selectedPersonId : null;
-    if (!snapshot || !this.connected || this.destroyed || !snapshot.collectedAt || !snapshot.configuration.repositories.length || (!bucketStart && !personId)) return;
+    if (
+      !snapshot ||
+      !this.connected ||
+      this.destroyed ||
+      !snapshot.collectedAt ||
+      !snapshot.configuration.repositories.length ||
+      (!bucketStart && !personId)
+    )
+      return;
     const cursor = append ? this.state.nextCursor : null;
     const sequence = ++this.evidenceSequence;
     this.setState({ evidenceLoading: true });
     try {
       const result = await this.bridge.callTool("query_evidence", {
-        board_id: snapshot.boardId, snapshot_id: snapshot.snapshotId,
+        board_id: snapshot.boardId,
+        snapshot_id: snapshot.snapshotId,
         ...(bucketStart ? { bucket_start: bucketStart } : {}),
         ...(personId ? { person_id: personId } : {}),
         ...(cursor ? { cursor } : {}),
@@ -430,12 +668,24 @@ export class BoardController {
       if (sequence !== this.evidenceSequence || this.destroyed) return;
       toolError(result);
       const evidence = result.structuredContent as EvidenceResult | undefined;
-      if (evidence?.snapshotId !== snapshot.snapshotId || !Array.isArray(evidence.records) ||
-          (personId && evidence.selectedPersonId !== undefined && evidence.selectedPersonId !== personId)) throw new Error("The selected evidence changed. Refresh the board and select it again.");
+      if (
+        evidence?.snapshotId !== snapshot.snapshotId ||
+        !Array.isArray(evidence.records) ||
+        (personId &&
+          evidence.selectedPersonId !== undefined &&
+          evidence.selectedPersonId !== personId)
+      )
+        throw new Error("The selected evidence changed. Refresh the board and select it again.");
       const records = append ? [...this.state.records, ...evidence.records] : evidence.records;
-      this.setState({ records: [...new Map(records.map(record => [record.id, record])).values()], totalRecords: evidence.totalRecords, nextCursor: evidence.nextCursor, evidenceLoading: false });
+      this.setState({
+        records: [...new Map(records.map(record => [record.id, record])).values()],
+        totalRecords: evidence.totalRecords,
+        nextCursor: evidence.nextCursor,
+        evidenceLoading: false,
+      });
     } catch (error) {
-      if (sequence === this.evidenceSequence) this.setState({ error: this.errorMessage(error), evidenceLoading: false });
+      if (sequence === this.evidenceSequence)
+        this.setState({ error: this.errorMessage(error), evidenceLoading: false });
     }
   }
 
@@ -443,15 +693,23 @@ export class BoardController {
     const context = this.context();
     if (!context || !this.connected) return Promise.resolve();
     const sequence = ++this.contextSequence;
-    this.contextQueue = this.contextQueue.catch(() => {}).then(async () => {
-      if (this.destroyed || sequence !== this.contextSequence) return;
-      try {
-        await this.bridge.updateContext(context);
-        if (sequence === this.contextSequence) this.setState({ contextReady: true, contextFailed: false });
-      } catch {
-        if (sequence === this.contextSequence) this.setState({ contextReady: false, contextFailed: true, error: "The selection could not be shared with the conversation. Try again." });
-      }
-    });
+    this.contextQueue = this.contextQueue
+      .catch(() => {})
+      .then(async () => {
+        if (this.destroyed || sequence !== this.contextSequence) return;
+        try {
+          await this.bridge.updateContext(context);
+          if (sequence === this.contextSequence)
+            this.setState({ contextReady: true, contextFailed: false });
+        } catch {
+          if (sequence === this.contextSequence)
+            this.setState({
+              contextReady: false,
+              contextFailed: true,
+              error: "The selection could not be shared with the conversation. Try again.",
+            });
+        }
+      });
     return this.contextQueue;
   }
 
@@ -459,19 +717,28 @@ export class BoardController {
     this.setState({ busy: true, error: null, notice: null });
     try {
       await this.shareSelection();
-      if (JSON.stringify(this.context()) !== JSON.stringify(context)) throw new Error("The view changed. Select the evidence you want to discuss and try again.");
-      if (!this.state.contextReady || this.state.contextFailed) throw new Error("The selection could not be shared with the conversation. Try again.");
+      if (JSON.stringify(this.context()) !== JSON.stringify(context))
+        throw new Error("The view changed. Select the evidence you want to discuss and try again.");
+      if (!this.state.contextReady || this.state.contextFailed)
+        throw new Error("The selection could not be shared with the conversation. Try again.");
       await this.bridge.sendMessage(message);
       this.setState({ notice: "Selection sent to the conversation.", error: null });
-    } catch (error) { this.setState({ error: this.errorMessage(error) }); }
-    finally { this.setState({ busy: false }); }
+    } catch (error) {
+      this.setState({ error: this.errorMessage(error) });
+    } finally {
+      this.setState({ busy: false });
+    }
   }
 
   async explainSelection(): Promise<void> {
     const context = this.context();
-    const selected = this.state.view === "activity" ? this.state.selectedBucket : this.state.selectedPersonId;
+    const selected =
+      this.state.view === "activity" ? this.state.selectedBucket : this.state.selectedPersonId;
     if (!context || !selected || !this.connected || this.state.busy) return;
-    const request = context.view === "activity" ? "Explain the selected Activity interval in BigBoard using its supporting evidence." : "Explain the person selected in BigBoard using their supporting evidence.";
+    const request =
+      context.view === "activity"
+        ? "Explain the selected Activity interval in BigBoard using its supporting evidence."
+        : "Explain the person selected in BigBoard using their supporting evidence.";
     await this.sendSelection(context, request);
   }
 
@@ -491,6 +758,8 @@ export class BoardController {
   }
 
   private errorMessage(error: unknown): string {
-    return error instanceof Error ? error.message : "BigBoard could not complete that request. Try again.";
+    return error instanceof Error
+      ? error.message
+      : "BigBoard could not complete that request. Try again.";
   }
 }

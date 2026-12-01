@@ -12,7 +12,11 @@ const controller = new BoardController(new FallbackBridge(host, host));
 const root = createRoot(target);
 root.render(<BoardView controller={controller} />);
 void controller.start();
-window.addEventListener("pagehide", () => {
-  root.unmount();
-  void controller.destroy();
-}, { once: true });
+window.addEventListener(
+  "pagehide",
+  () => {
+    root.unmount();
+    void controller.destroy();
+  },
+  { once: true },
+);

@@ -28,7 +28,8 @@ const known = COMMANDS.find(name => name === command);
 if (command === "mcp") runMcp();
 else if (known) void runCommand(known, rest);
 else if (command === "--version" || command === "-V") process.stdout.write(`${APP_VERSION}\n`);
-else if (command === undefined || command === "--help" || command === "-h" || command === "help") process.stdout.write(USAGE);
+else if (command === undefined || command === "--help" || command === "-h" || command === "help")
+  process.stdout.write(USAGE);
 else {
   process.stderr.write(`bigboard: unknown command "${command}".\n\n${USAGE}`);
   process.exitCode = 2;

@@ -373,13 +373,13 @@ build. MCP SDK 1.32.2 and MCP Apps 1.7.5 are pinned. See
 
 Environment variables:
 
-| Variable | Effect |
-| --- | --- |
-| `BIGBOARD_STATE_DIR` | Use this directory for the store. For isolated tests. |
-| `BIGBOARD_FETCH=0` | Never fetch. |
-| `BIGBOARD_AUTO_REFRESH=0` | Do not fetch or collect when a board opens. |
-| `BIGBOARD_COMMAND` | Absolute path of a wrapper for `install` to register. |
-| `BIGBOARD_CONFIG_ROOT` | Directory holding the native app's `config.json` for import. Defaults to `$XDG_CONFIG_HOME/bigboard`, or `~/.config/bigboard`. |
+| Variable                  | Effect                                                                                                                         |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `BIGBOARD_STATE_DIR`      | Use this directory for the store. For isolated tests.                                                                          |
+| `BIGBOARD_FETCH=0`        | Never fetch.                                                                                                                   |
+| `BIGBOARD_AUTO_REFRESH=0` | Do not fetch or collect when a board opens.                                                                                    |
+| `BIGBOARD_COMMAND`        | Absolute path of a wrapper for `install` to register.                                                                          |
+| `BIGBOARD_CONFIG_ROOT`    | Directory holding the native app's `config.json` for import. Defaults to `$XDG_CONFIG_HOME/bigboard`, or `~/.config/bigboard`. |
 
 Boards saved by the earliest plugin versions are upgraded on first read:
 they keep their IDs and period, and their repository filter resets to all.
