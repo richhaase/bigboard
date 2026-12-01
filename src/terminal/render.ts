@@ -29,10 +29,12 @@ const BAR_WIDTH = 16;
 const NARROWEST_BAR = 3;
 const MOST_ROWS_AS_BARS = 14;
 
-const REPOSITORY_LABELS = ["", "", "commits", "change", "lines", "contributors"];
-const PEOPLE_LABELS = ["", "", "commits", "change", "lines"];
 const AREA_LABELS = ["", "", "commits", "lines"];
-const CONTRIBUTOR_LABELS = ["", "", "", "commits", "change", "lines", "repos"];
+
+function against(days: number, compared: (number | null | undefined)[]): string {
+  if (compared.every(value => value === null || value === undefined)) return "";
+  return `vs prev ${days === 1 ? "24h" : `${days}d`}`;
+}
 
 type Scope = BoardSnapshot["scope"];
 type Coverage = BoardSnapshot["coverage"];
@@ -267,18 +269,29 @@ export function renderSummary(digest: ActivityDigest, screen: Screen, commits = 
       lines(screen, repo.additions, repo.deletions),
       paint(screen, plural(repo.people, "person", "people"), "dim"),
     ]);
+    const labels = [
+      "",
+      "",
+      "commits",
+      against(
+        query.days,
+        digest.repositories.map(repo => repo.previousCommits),
+      ),
+      "lines",
+      "contributors",
+    ];
     const rows = drawBars(
       screen,
       cells,
       1,
       digest.repositories.map(repo => repo.commits),
-      REPOSITORY_LABELS,
+      labels,
     );
     out.push(
       "",
       ...table(rows, [{ shrink: true }, {}, { align: "right" }, {}, {}, {}], screen, 2, {
         title: owner ? `Repositories in ${owner}` : "Repositories",
-        labels: REPOSITORY_LABELS,
+        labels,
       }),
     );
     if (commits)
@@ -311,6 +324,16 @@ export function renderSummary(digest: ActivityDigest, screen: Screen, commits = 
 
   if (digest.people.length) {
     const names = displayNames(digest.people);
+    const labels = [
+      "",
+      "",
+      "commits",
+      against(
+        query.days,
+        digest.people.map(person => person.previousCommits),
+      ),
+      "lines",
+    ];
     const rows = drawBars(
       screen,
       digest.people.map((person, index) => [
@@ -322,13 +345,13 @@ export function renderSummary(digest: ActivityDigest, screen: Screen, commits = 
       ]),
       1,
       digest.people.map(person => person.commits),
-      PEOPLE_LABELS,
+      labels,
     );
     out.push(
       "",
       ...table(rows, [{ shrink: true }, {}, { align: "right" }, {}, {}], screen, 2, {
         title: "People",
-        labels: PEOPLE_LABELS,
+        labels,
       }),
     );
     if (digest.otherPeople)
@@ -377,6 +400,18 @@ export function renderPeople(people: PeopleResult, sort: BoardMetric, screen: Sc
   const value = (person: PeopleResult["people"][number]) =>
     sort === "lines" ? person.additions + person.deletions : person.commits;
   const names = displayNames(people.people);
+  const labels = [
+    "",
+    "",
+    "",
+    "commits",
+    against(
+      query.days,
+      people.people.map(person => person.previousCommits),
+    ),
+    "lines",
+    "repos",
+  ];
   const rows = drawBars(
     screen,
     people.people.map((person, index) => [
@@ -390,7 +425,7 @@ export function renderPeople(people: PeopleResult, sort: BoardMetric, screen: Sc
     ]),
     2,
     people.people.map(value),
-    CONTRIBUTOR_LABELS,
+    labels,
   );
   out.push(
     "",
@@ -399,7 +434,7 @@ export function renderPeople(people: PeopleResult, sort: BoardMetric, screen: Sc
       [{ align: "right" }, { shrink: true }, {}, { align: "right" }, {}, {}, {}],
       screen,
       2,
-      { title: "Contributors", labels: CONTRIBUTOR_LABELS },
+      { title: "Contributors", labels },
     ),
   );
   if (people.totalPeople > people.people.length)
