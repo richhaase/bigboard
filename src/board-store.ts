@@ -6,6 +6,7 @@ import {
   projectEvidence,
   projectPeople,
   projectSnapshot,
+  requireConfigured,
   snapshotIdFor,
   validateQuery,
 } from "./projection";
@@ -38,14 +39,6 @@ export { SCHEMA_VERSION } from "./store/database";
 export { stateDirectory } from "./store/paths";
 
 const UNSAVED_BOARD_ID = "00000000-0000-0000-0000-000000000000";
-
-function requireConfigured(repositories: ConfiguredRepository[], repository: string): void {
-  if (repository !== "all" && !repositories.some(repo => repo.id === repository))
-    throw new BoardError(
-      "repository_not_configured",
-      "Choose a repository returned by list_sources.",
-    );
-}
 
 export class BoardStore {
   private readonly deps: Dependencies;

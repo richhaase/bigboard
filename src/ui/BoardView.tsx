@@ -11,13 +11,13 @@ import {
   type RefreshProgress,
   STALE_FETCH_DAYS,
 } from "../shared";
+import { DAY } from "../time";
 import type { BoardController } from "./controller";
 
 type Metric = "commits" | "lines";
 
 const count = new Intl.NumberFormat("en-US");
 const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
-const DAY = 86_400_000;
 
 export function dateLabel(value: string, timezone = "UTC"): string {
   return new Intl.DateTimeFormat("en-US", {

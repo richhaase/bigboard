@@ -15,8 +15,6 @@ import type {
 } from "../shared";
 import { OPEN_WAIT_SECONDS } from "../shared";
 
-export type { BoardViewMode } from "../shared";
-
 export const OPENING_WAIT_MILLISECONDS = (OPEN_WAIT_SECONDS + 15) * 1000;
 
 export interface ToolResult {

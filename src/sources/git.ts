@@ -11,7 +11,6 @@ import type {
 import { MAX_EVIDENCE_FILES } from "../shared";
 
 const MAX_COMMITS = 20_000;
-const MAX_LINE_COMMITS = MAX_COMMITS;
 const MAX_OUTPUT = 16 * 1024 * 1024;
 const OID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const SKIPPED = new Set([
@@ -631,9 +630,9 @@ export async function collectGitHistory(
     let linesFailed = false;
     let hasBinaryFiles = false;
     if (!result.partial) {
-      for (let start = 0; start < Math.min(result.records.length, MAX_LINE_COMMITS); start += 100) {
+      for (let start = 0; start < result.records.length; start += 100) {
         options.signal?.throwIfAborted();
-        const batch = result.records.slice(start, Math.min(start + 100, MAX_LINE_COMMITS));
+        const batch = result.records.slice(start, start + 100);
         const remaining = deadline - Date.now();
         if (remaining <= 0) {
           linesFailed = true;
@@ -690,7 +689,7 @@ export async function collectGitHistory(
     result.linesComplete = result.records.every(
       record => record.additions !== null && record.deletions !== null,
     );
-    if (result.records.length > MAX_LINE_COMMITS || linesFailed)
+    if (linesFailed)
       notes.push("Some commit line evidence could not be collected within the scan limits.");
     if (hasBinaryFiles) notes.push("Binary files have unknown line counts.");
     result.error = notes.length ? notes.join(" ") : null;

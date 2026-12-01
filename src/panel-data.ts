@@ -1,9 +1,9 @@
 import type { ActivityRecord, PanelWorkspace } from "./shared";
+import { DAY } from "./time";
 
 export const PANEL_DATA_OPEN = '<script type="application/json" id="bigboard-data">';
 export const PANEL_DATA_CLOSE = "</script>";
 export const MAX_PANEL_DATA_LENGTH = 4 * 1024 * 1024;
-const DAY = 86_400_000;
 const TRIM_DAYS = [90, 60, 28, 14];
 
 type Collection = NonNullable<PanelWorkspace["collection"]>;

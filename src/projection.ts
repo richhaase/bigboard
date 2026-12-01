@@ -386,6 +386,35 @@ function highlights(
   return result;
 }
 
+export function requireConfigured(repositories: { id: string }[], repository: string): void {
+  if (repository !== "all" && !repositories.some(repo => repo.id === repository))
+    throw new BoardError(
+      "repository_not_configured",
+      "Choose a repository returned by list_sources.",
+    );
+}
+
+function lineTotals(
+  current: ActivityRecord[],
+  previous: ActivityRecord[] | null | undefined,
+): BoardSnapshot["totals"] {
+  const added = (records: ActivityRecord[]) =>
+    records.reduce((sum, record) => sum + (record.additions ?? 0), 0);
+  const removed = (records: ActivityRecord[]) =>
+    records.reduce((sum, record) => sum + (record.deletions ?? 0), 0);
+  return {
+    commits: current.length,
+    additions: added(current),
+    deletions: removed(current),
+    unknownLineCommits: current.filter(
+      record => record.additions === null || record.deletions === null,
+    ).length,
+    previousCommits: previous?.length ?? null,
+    previousAdditions: previous ? added(previous) : null,
+    previousDeletions: previous ? removed(previous) : null,
+  };
+}
+
 export function projectSnapshot(
   board: ProjectedBoard,
   workspace: ProjectedWorkspace,
@@ -413,15 +442,7 @@ export function projectSnapshot(
       start,
       end,
       previousStart: previous ? before.start : null,
-      commits: selected.length,
-      additions: selected.reduce((sum, record) => sum + (record.additions ?? 0), 0),
-      deletions: selected.reduce((sum, record) => sum + (record.deletions ?? 0), 0),
-      unknownLineCommits: selected.filter(
-        record => record.additions === null || record.deletions === null,
-      ).length,
-      previousCommits: prior?.length ?? null,
-      previousAdditions: prior?.reduce((sum, record) => sum + (record.additions ?? 0), 0) ?? null,
-      previousDeletions: prior?.reduce((sum, record) => sum + (record.deletions ?? 0), 0) ?? null,
+      ...lineTotals(selected, prior),
       recordIds: selected.slice(0, recordLimit).map(record => record.id),
       recordIdsTruncated: selected.length > recordLimit,
     };
@@ -460,15 +481,7 @@ export function projectSnapshot(
       total: people.length,
       new: priorCovered ? people.filter(person => person.newInPeriod).length : null,
     },
-    totals: {
-      commits: current.length,
-      additions: current.reduce((sum, r) => sum + (r.additions ?? 0), 0),
-      deletions: current.reduce((sum, r) => sum + (r.deletions ?? 0), 0),
-      unknownLineCommits: current.filter(r => r.additions === null || r.deletions === null).length,
-      previousCommits: previous?.length ?? null,
-      previousAdditions: previous?.reduce((sum, r) => sum + (r.additions ?? 0), 0) ?? null,
-      previousDeletions: previous?.reduce((sum, r) => sum + (r.deletions ?? 0), 0) ?? null,
-    },
+    totals: lineTotals(current, previous),
   };
 }
 
@@ -563,14 +576,7 @@ export function projectDigest(
 ): ActivityDigest {
   if (!Number.isSafeInteger(query.days) || query.days < 1 || query.days > 180)
     throw new BoardError("invalid_query", "Use a period of 1 to 180 days.");
-  if (
-    query.repository !== "all" &&
-    !workspace.configuration.repositories.some(repo => repo.id === query.repository)
-  )
-    throw new BoardError(
-      "repository_not_configured",
-      "Choose a repository returned by list_sources.",
-    );
+  requireConfigured(workspace.configuration.repositories, query.repository);
   const board = projectSnapshot(
     { boardId: "digest", revision: 0, updatedAt: now, query: query as BoardQuery },
     workspace,

@@ -1,6 +1,6 @@
 import type { BucketInterval } from "./shared";
+import { HOUR } from "./time";
 
-const HOUR = 3_600_000;
 const WEEK_STARTS_ON = 0;
 const formatters = new Map<string, Intl.DateTimeFormat>();
 
