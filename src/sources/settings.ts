@@ -47,14 +47,13 @@ export class SourceSettings {
         })),
       };
     } catch (error) {
-      throw new BoardError(
-        "invalid_sources",
-        signal.aborted
-          ? "Clone discovery timed out. Search narrower folders."
-          : error instanceof Error
-            ? error.message
-            : "The folders could not be searched.",
-      );
+      if (signal.aborted)
+        throw new BoardError(
+          "invalid_sources",
+          "Clone discovery timed out. Search narrower folders.",
+        );
+      if (error instanceof BoardError) throw error;
+      throw new BoardError("invalid_sources", "The folders could not be searched.");
     }
   }
 
@@ -139,14 +138,13 @@ export class SourceSettings {
       }
       return repositories;
     } catch (error) {
-      throw new BoardError(
-        "invalid_sources",
-        signal.aborted
-          ? "Repository selection import timed out. Configure explicit clone paths or narrow the native selection."
-          : error instanceof Error
-            ? error.message
-            : "The repository selection could not be imported.",
-      );
+      if (signal.aborted)
+        throw new BoardError(
+          "invalid_sources",
+          "Repository selection import timed out. Configure explicit clone paths or narrow the native selection.",
+        );
+      if (error instanceof BoardError) throw error;
+      throw new BoardError("invalid_sources", "The repository selection could not be imported.");
     }
   }
 

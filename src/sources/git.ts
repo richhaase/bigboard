@@ -3,6 +3,7 @@ import { readdir, readFile, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { z } from "zod";
+import { BoardError } from "../errors";
 import type {
   ActivityRecord,
   ConfiguredRepository,
@@ -149,18 +150,24 @@ export async function describeRepository(
   signal?: AbortSignal,
 ): Promise<ConfiguredRepository> {
   if (typeof path !== "string" || !path || !isAbsolute(expandHome(path)))
-    throw new Error("Choose an absolute path to an existing local Git clone.");
+    throw new BoardError(
+      "invalid_clone_path",
+      "Choose an absolute path to an existing local Git clone.",
+    );
   const canonical = await realpath(expandHome(path)).catch(() => {
-    throw new Error("The selected clone directory could not be found.");
+    throw new BoardError("clone_not_found", "The selected clone directory could not be found.");
   });
   if (!(await stat(canonical)).isDirectory())
-    throw new Error("Choose a local Git clone directory.");
-  const common = await gitDirectory(canonical, signal);
+    throw new BoardError("clone_not_found", "Choose a local Git clone directory.");
+  const common = await gitDirectory(canonical, signal).catch(() => {
+    if (signal?.aborted) throw new BoardError("cancelled", "Repository inspection was cancelled.");
+    throw new BoardError("not_a_clone", "The selected directory is not a readable Git clone.");
+  });
   const listing = await runGit(
     [`--git-dir=${common}`, "config", "--local", "--get-regexp", "^remote\\..*\\.url$"],
     { signal },
   ).catch(() => {
-    throw new Error("This clone has no readable GitHub remote.");
+    throw new BoardError("no_github_remote", "This clone has no readable GitHub remote.");
   });
   const remotes = listing
     .split("\n")
@@ -179,7 +186,7 @@ export async function describeRepository(
     !/^[a-zA-Z0-9_][a-zA-Z0-9_./-]{0,99}$/.test(selected.remote) ||
     selected.remote.includes("..")
   ) {
-    throw new Error("This clone has no supported github.com remote.");
+    throw new BoardError("no_github_remote", "This clone has no supported github.com remote.");
   }
   const prefix = `refs/remotes/${selected.remote}/`;
   const head = await runGit([`--git-dir=${common}`, "symbolic-ref", "--quiet", `${prefix}HEAD`], {
@@ -234,7 +241,7 @@ async function findClones(
   while (queue.length > 0) {
     signal?.throwIfAborted();
     if (visited.size >= 20_000 || candidates.length >= 2000)
-      throw new Error(`Repository discovery reached its limit. ${advice}`);
+      throw new BoardError("discovery_limit", `Repository discovery reached its limit. ${advice}`);
     const next = queue.shift();
     if (!next) break;
     if (visited.has(next.path)) continue;
@@ -282,7 +289,7 @@ export async function discoverRepositories(
   signal?: AbortSignal,
 ): Promise<ConfiguredRepository[]> {
   if (!roots.length || roots.length > 20 || !roots.every(root => isAbsolute(expandHome(root))))
-    throw new Error("Choose 1 to 20 absolute folders to search for clones.");
+    throw new BoardError("invalid_roots", "Choose 1 to 20 absolute folders to search for clones.");
   const found = new Map<string, ConfiguredRepository>();
   for (const repo of await describeClones(
     await findClones(roots, "Search narrower folders.", signal),
@@ -300,28 +307,41 @@ export async function importNativeSources(signal?: AbortSignal): Promise<Configu
       : join(homedir(), ".config");
   const configRoot = process.env.BIGBOARD_CONFIG_ROOT || join(base, "bigboard");
   const content = await readFile(join(configRoot, "config.json"), "utf8").catch(() => {
-    throw new Error(
+    throw new BoardError(
+      "native_settings_missing",
       "Native BigBoard settings were not found. Configure explicit local clone paths instead.",
     );
   });
   if (content.length > 1024 * 1024)
-    throw new Error("Native BigBoard settings are too large to import.");
+    throw new BoardError(
+      "native_settings_unreadable",
+      "Native BigBoard settings are too large to import.",
+    );
   let value: unknown;
   try {
     value = JSON.parse(content);
   } catch {
-    throw new Error("Native BigBoard settings could not be read.");
+    throw new BoardError(
+      "native_settings_unreadable",
+      "Native BigBoard settings could not be read.",
+    );
   }
   const parsed = NATIVE_CONFIG.safeParse(value);
   if (!parsed.success)
-    throw new Error("Native BigBoard settings do not contain a valid repository selection.");
+    throw new BoardError(
+      "native_settings_unreadable",
+      "Native BigBoard settings do not contain a valid repository selection.",
+    );
   const config = parsed.data;
   const patterns = config.exclude ?? [];
   const selected = new Set(
     config.repositories.map(id => id.toLowerCase()).filter(id => !excluded(id, patterns)),
   );
   if (selected.size > 2000 || config.sourceRoots.length > 100)
-    throw new Error("Native BigBoard selection exceeds the import limit.");
+    throw new BoardError(
+      "native_import_limit",
+      "Native BigBoard selection exceeds the import limit.",
+    );
   if (selected.size === 0) return [];
   const found = new Map<string, ConfiguredRepository>();
   for (const repo of await describeClones(
@@ -336,7 +356,8 @@ export async function importNativeSources(signal?: AbortSignal): Promise<Configu
   }
   const missing = [...selected].filter(id => !found.has(id));
   if (missing.length)
-    throw new Error(
+    throw new BoardError(
+      "native_clone_missing",
       `Selected native repositories have no discoverable local clone: ${missing.join(", ")}. Configure their clone paths or adjust the native selection.`,
     );
   return [...found.values()].sort((a, b) => a.id.localeCompare(b.id, "en"));
