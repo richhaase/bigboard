@@ -10,6 +10,8 @@ import {
 import {
   type BoardQuery,
   type BoardSnapshot,
+  type PanelTool,
+  type PanelToolArgs,
   type PanelWorkspace,
   type ProjectedBoard,
   type SelectionContext,
@@ -134,7 +136,7 @@ export class FallbackBridge implements BoardBridge {
     }, onTeardown);
   }
 
-  async callTool(name: string, args: Record<string, unknown>): Promise<ToolResult> {
+  async callTool<K extends PanelTool>(name: K, args: PanelToolArgs[K]): Promise<ToolResult> {
     if (this.local) return this.local.callTool(name, args);
     if (this.hostAnswered) return this.live.callTool(name, args);
     let failure: unknown;

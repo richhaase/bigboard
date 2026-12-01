@@ -10,6 +10,8 @@ import type {
   BoardUnchanged,
   BoardViewMode,
   EvidenceResult,
+  PanelTool,
+  PanelToolArgs,
   PeopleResult,
   PersonSummary,
   SelectionContext,
@@ -26,7 +28,7 @@ export interface ToolResult {
 
 export interface BoardBridge {
   connect(onResult: (result: ToolResult) => void, onTeardown?: () => void): Promise<void>;
-  callTool(name: string, args: Record<string, unknown>): Promise<ToolResult>;
+  callTool<K extends PanelTool>(name: K, args: PanelToolArgs[K]): Promise<ToolResult>;
   updateContext(context: SelectionContext): Promise<void>;
   sendMessage(text: string): Promise<void>;
   close(): Promise<void>;

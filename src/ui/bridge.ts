@@ -3,6 +3,8 @@ import { panelDataFromHtml, parsePanelData } from "../panel-data";
 import {
   APP_VERSION,
   BOARD_RESOURCE_URI,
+  type PanelTool,
+  type PanelToolArgs,
   type PanelWorkspace,
   type SelectionContext,
 } from "../shared";
@@ -26,7 +28,7 @@ export class McpBoardBridge implements BoardBridge, PanelDataSource {
     if (context?.theme) document.documentElement.dataset.theme = context.theme;
   }
 
-  callTool(name: string, args: Record<string, unknown>): Promise<ToolResult> {
+  callTool<K extends PanelTool>(name: K, args: PanelToolArgs[K]): Promise<ToolResult> {
     return this.app.callServerTool(
       { name, arguments: args },
       { timeout: name === "refresh_sources" ? 180_000 : 30_000 },
