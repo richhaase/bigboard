@@ -152,8 +152,8 @@ Periods are the last 24 hours, or 7, 14, 30, 90, or 180 calendar days in the
 time zone of the machine BigBoard runs on. A period of N days is today so far
 plus the N-1 days before it, so the last interval is always today and is
 usually partial. Charts use hourly intervals for 24 hours, daily intervals
-from midnight to midnight through 30 days, and weekly intervals starting on
-Monday beyond; the first and last weeks may be shorter. Days are 23 or 25
+from midnight to midnight through 30 days, and weekly intervals from
+Sunday to Saturday beyond; the first and last weeks may be shorter. Days are 23 or 25
 hours long when clocks change. Dates and times show in that time zone, and
 the board names it. Comparison uses the same days and time of day one period
 earlier, so today so far is compared with the same part of the matching

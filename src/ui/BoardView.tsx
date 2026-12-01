@@ -37,7 +37,7 @@ function age(value: string, now = Date.now()): string {
 const INTERVAL_TEXT: Record<BucketInterval, { chart: string; instruction: string }> = {
   hour: { chart: "Hourly commits", instruction: "Select a one-hour interval to inspect its commits." },
   day: { chart: "Daily commits", instruction: "Select a day to inspect its commits." },
-  week: { chart: "Weekly commits", instruction: "Select a week to inspect its commits. Weeks start on Monday; the first and last may be shorter." },
+  week: { chart: "Weekly commits", instruction: "Select a week to inspect its commits. Weeks run Sunday to Saturday; the first and last may be shorter." },
 };
 
 function periodLabel(days: number): string {

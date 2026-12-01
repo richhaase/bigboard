@@ -1036,10 +1036,10 @@ test("periods are calendar days in the machine's time zone and the last interval
 
   const quarter = await denver.update(day.boardId, day.revision, { days: 90 });
   assert.equal(quarter.scope.since, "2026-08-20T06:00:00.000Z");
-  assert.deepEqual(quarter.buckets.slice(0, 2).map(bucket => bucket.start), ["2026-08-20T06:00:00.000Z", "2026-08-24T06:00:00.000Z"]);
-  assert.deepEqual(quarter.buckets.slice(-1).map(bucket => [bucket.start, bucket.end]), [["2026-11-16T07:00:00.000Z", NOW.toISOString()]]);
-  const change = quarter.buckets.find(bucket => bucket.start === "2026-10-26T06:00:00.000Z")!;
-  assert.equal(change.end, "2026-11-02T07:00:00.000Z");
+  assert.deepEqual(quarter.buckets.slice(0, 2).map(bucket => bucket.start), ["2026-08-20T06:00:00.000Z", "2026-08-23T06:00:00.000Z"]);
+  assert.deepEqual(quarter.buckets.slice(-1).map(bucket => [bucket.start, bucket.end]), [["2026-11-15T07:00:00.000Z", NOW.toISOString()]]);
+  const change = quarter.buckets.find(bucket => bucket.start === "2026-11-01T06:00:00.000Z")!;
+  assert.equal(change.end, "2026-11-08T07:00:00.000Z");
   for (let index = 1; index < quarter.buckets.length; index += 1) assert.equal(quarter.buckets[index].start, quarter.buckets[index - 1].end);
 
   const digest = await denver.digest(7, "all", true);

@@ -1,7 +1,7 @@
 import type { BucketInterval } from "./shared";
 
 const HOUR = 3_600_000;
-const WEEK_STARTS_ON = 1;
+const WEEK_STARTS_ON = 0;
 const formatters = new Map<string, Intl.DateTimeFormat>();
 
 export interface Period { since: string; until: string; previousSince: string; previousUntil: string }
