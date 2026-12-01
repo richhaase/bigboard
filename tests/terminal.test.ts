@@ -23,7 +23,6 @@ import {
   renderSummary,
 } from "../src/terminal/render";
 import {
-  ago,
   bar,
   homeRelative,
   pad,
@@ -36,6 +35,7 @@ import {
   truncate,
   visibleLength,
 } from "../src/terminal/style";
+import { ago } from "../src/time";
 
 const NOW = Date.parse("2026-11-17T12:05:00.000Z");
 const plain: Screen = { color: false, width: 80, now: NOW };
@@ -559,9 +559,8 @@ test("bars, sparklines, numbers and ages are drawn consistently", () => {
       ago("2026-11-17T11:35:00.000Z", NOW),
       ago("2026-11-16T12:05:00.000Z", NOW),
       ago("2026-11-10T12:05:00.000Z", NOW),
-      ago(null, NOW),
     ],
-    ["just now", "30m ago", "24h ago", "7d ago", "never"],
+    ["just now", "30m ago", "24h ago", "7d ago"],
   );
   assert.deepEqual(
     [truncate("abcdef", 4), truncate("abc", 4), truncate("abcdef", 1)],

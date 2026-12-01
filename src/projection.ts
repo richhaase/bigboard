@@ -14,7 +14,6 @@ import type {
   AreasResult,
   AreaTotal,
   BoardHighlight,
-  BoardQuery,
   BoardSnapshot,
   EvidenceResult,
   EvidenceSelection,
@@ -26,6 +25,7 @@ import type {
   ProjectedWorkspace,
   RepositoryCoverage,
   RepositoryTotal,
+  ScopeQuery,
 } from "./shared";
 import { MAX_EVIDENCE_FILES, trackingRef } from "./shared";
 
@@ -107,7 +107,9 @@ export function projectCoverage(
   });
 }
 
-function periods(query: BoardQuery, workspace: PanelWorkspace, fallbackUntil: string) {
+type Period = ReturnType<typeof periods>;
+
+function periods(query: ScopeQuery, workspace: PanelWorkspace, fallbackUntil: string) {
   const { collection, configuration } = workspace;
   const timezone = resolveTimezone(workspace.timezone);
   const { since, until, previousSince, previousUntil } = periodFor(
@@ -199,12 +201,9 @@ function repositoryTotals(
 }
 
 function summarizePeople(
-  query: BoardQuery,
-  workspace: PanelWorkspace,
-  until: string,
+  { current, previous, before, priorCovered }: Period,
   edges: Edges,
 ): PersonSummary[] {
-  const { current, previous, before, priorCovered } = periods(query, workspace, until);
   const people = new Map<string, PersonSummary>();
   for (const record of current) {
     const id = gitPersonId(record);
@@ -310,7 +309,7 @@ function summarizeAreas(records: ActivityRecord[]): { areas: AreaTotal[]; sample
 function highlights(
   buckets: BoardSnapshot["buckets"],
   repositories: RepositoryTotal[],
-  query: BoardQuery,
+  query: ScopeQuery,
 ): BoardHighlight[] {
   const result: BoardHighlight[] = [];
   const peak = buckets.reduce<BoardSnapshot["buckets"][number] | null>(
@@ -330,9 +329,7 @@ function highlights(
     bucket.commits - (bucket.previousCommits ?? 0);
   const shift = compared.reduce<BoardSnapshot["buckets"][number] | null>(
     (best, bucket) =>
-      change(bucket) !== 0 && Math.abs(change(bucket)) > (best ? Math.abs(change(best)) : 0)
-        ? bucket
-        : best,
+      Math.abs(change(bucket)) > (best ? Math.abs(change(best)) : 0) ? bucket : best,
     null,
   );
   if (shift && shift.start !== peak?.start)
@@ -345,13 +342,14 @@ function highlights(
     });
   if (query.repository === "all") {
     const moved = repositories
-      .filter(value => value.previousCommits !== null && value.previousCommits !== value.commits)
+      .flatMap(value =>
+        value.previousCommits === null || value.previousCommits === value.commits
+          ? []
+          : [{ value, delta: Math.abs(value.commits - value.previousCommits) }],
+      )
       .sort(
-        (a, b) =>
-          Math.abs(b.commits - (b.previousCommits ?? b.commits)) -
-            Math.abs(a.commits - (a.previousCommits ?? a.commits)) ||
-          a.repository.localeCompare(b.repository),
-      )[0];
+        (a, b) => b.delta - a.delta || a.value.repository.localeCompare(b.value.repository),
+      )[0]?.value;
     if (moved)
       result.push({
         kind: "repository-change",
@@ -394,13 +392,41 @@ function lineTotals(
   };
 }
 
-export function projectSnapshot(
-  board: ProjectedBoard,
+function coverageNote(state: {
+  configured: boolean;
+  collected: boolean;
+  complete: boolean;
+  historyStart: string | null;
+  trimmed: boolean;
+}): string {
+  if (!state.configured)
+    return "Configure local clone paths or import the native BigBoard selection, then refresh sources.";
+  if (!state.collected) return "Refresh sources to collect Git history.";
+  const sentences = [
+    "Git activity uses author dates from local remote-tracking default branches.",
+    state.complete
+      ? "Coverage is complete."
+      : "Coverage is incomplete. Reported counts may be lower bounds.",
+  ];
+  if (state.historyStart && state.trimmed)
+    sentences.push(
+      `This panel holds history from ${state.historyStart}. Ask your agent for earlier commits.`,
+    );
+  else if (state.historyStart)
+    sentences.push(
+      `Collected history starts ${state.historyStart}. Refresh sources for the full period.`,
+    );
+  return sentences.join(" ");
+}
+
+export function projectSnapshot<Q extends ScopeQuery>(
+  board: ProjectedBoard<Q>,
   workspace: ProjectedWorkspace,
-): BoardSnapshot {
+): BoardSnapshot<Q> {
   const { configuration, collection } = workspace;
+  const period = periods(board.query, workspace, board.updatedAt);
   const { since, until, timezone, repositories, coverage, current, previous, priorCovered } =
-    periods(board.query, workspace, board.updatedAt);
+    period;
   const historyStart = collection && collection.since > since ? collection.since : null;
   const complete = Boolean(
     collection &&
@@ -426,13 +452,15 @@ export function projectSnapshot(
       recordIdsTruncated: selected.length > recordLimit,
     };
   });
-  const note = !configuration.repositories.length
-    ? "Configure local clone paths or import the native BigBoard selection, then refresh sources."
-    : !collection
-      ? "Refresh sources to collect Git history."
-      : `Git activity uses author dates from local remote-tracking default branches. ${complete ? "Coverage is complete." : "Coverage is incomplete. Reported counts may be lower bounds."}${!historyStart ? "" : workspace.trimmed ? ` This panel holds history from ${historyStart}. Ask your agent for earlier commits.` : ` Collected history starts ${historyStart}. Refresh sources for the full period.`}`;
+  const note = coverageNote({
+    configured: configuration.repositories.length > 0,
+    collected: Boolean(collection),
+    complete,
+    historyStart,
+    trimmed: Boolean(workspace.trimmed),
+  });
   const totals = repositoryTotals(current, previous, edges);
-  const people = summarizePeople(board.query, workspace, until, edges);
+  const people = summarizePeople(period, edges);
   return {
     refresh: workspace.refresh,
     boardId: board.boardId,
@@ -465,10 +493,11 @@ export function projectSnapshot(
 }
 
 function selection(
-  board: BoardSnapshot,
+  board: BoardSnapshot<ScopeQuery>,
   workspace: PanelWorkspace,
   snapshotId: string,
   bucketStart?: string,
+  { current }: Period = periods(board.query, workspace, board.scope.until),
 ) {
   if (board.snapshotId !== snapshotId)
     throw new BoardError(
@@ -483,7 +512,6 @@ function selection(
     throw new BoardError("invalid_selection", "The selected bucket is outside this board's scope.");
   const since = bucket?.start ?? board.scope.since;
   const until = bucket?.end ?? board.scope.until;
-  const { current } = periods(board.query, workspace, board.scope.until);
   return current
     .filter(record => record.timestamp >= since && record.timestamp < until)
     .sort((a, b) => b.timestamp.localeCompare(a.timestamp) || a.id.localeCompare(b.id));
@@ -502,7 +530,7 @@ export function projectPeople(
       "stale_snapshot",
       "The selected evidence changed. Read the board and select the current snapshot.",
     );
-  const sorted = summarizePeople(board.query, workspace, board.scope.until, board.buckets);
+  const sorted = summarizePeople(periods(board.query, workspace, board.scope.until), board.buckets);
   if (sort === "lines")
     sorted.sort(
       (a, b) =>
@@ -556,11 +584,12 @@ export function projectDigest(
     throw new BoardError("invalid_query", "Use a period of 1 to 180 days.");
   requireConfigured(workspace.configuration.repositories, query.repository);
   const board = projectSnapshot(
-    { boardId: "digest", revision: 0, updatedAt: now, query: query as BoardQuery },
+    { boardId: "digest", revision: 0, updatedAt: now, query },
     workspace,
   );
-  const records = selection(board, workspace, board.snapshotId);
-  const people = summarizePeople(board.query, workspace, board.scope.until, board.buckets);
+  const period = periods(board.query, workspace, board.scope.until);
+  const records = selection(board, workspace, board.snapshotId, undefined, period);
+  const people = summarizePeople(period, board.buckets);
   const repositories = board.repositories;
   const recent = (record: ActivityRecord) => ({
     sha: record.sha.slice(0, 10),

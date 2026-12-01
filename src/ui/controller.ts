@@ -275,7 +275,7 @@ export class BoardController {
         people: this.state.people.slice(0, 5).map(person => ({
           name: person.name,
           commits: person.commits,
-          previousCommits: person.previousCommits ?? null,
+          previousCommits: person.previousCommits,
         })),
         highlights: snapshot.highlights,
       },

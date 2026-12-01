@@ -1,6 +1,6 @@
 import { basename, dirname } from "node:path";
 import type { RefreshResult } from "../board-store";
-import { zoneLabel } from "../calendar";
+import { dateLabel, zoneLabel } from "../calendar";
 import type { DoctorReport, InstallReport, Registration, SkillLink } from "../install";
 import type {
   ActivityDigest,
@@ -9,8 +9,8 @@ import type {
   PeopleResult,
   SourceConfiguration,
 } from "../shared";
+import { ago } from "../time";
 import {
-  ago,
   bar,
   homeRelative,
   number,
@@ -36,14 +36,6 @@ const CONTRIBUTOR_LABELS = ["", "", "", "commits", "change", "lines", "repos"];
 
 type Scope = BoardSnapshot["scope"];
 type Coverage = BoardSnapshot["coverage"];
-
-function day(instant: string, timezone: string): string {
-  return new Intl.DateTimeFormat("en-US", {
-    timeZone: timezone,
-    month: "short",
-    day: "numeric",
-  }).format(new Date(instant));
-}
 
 function weekday(instant: string, timezone: string): string {
   return new Intl.DateTimeFormat("en-US", { timeZone: timezone, weekday: "short" }).format(
@@ -76,7 +68,7 @@ function titleLines(
   suffix = "",
 ): string[] {
   const where = repository === "all" ? "all repositories" : repository;
-  const range = `${day(scope.since, scope.timezone)} – ${day(scope.until, scope.timezone)} ${zoneLabel(scope.until, scope.timezone)}`;
+  const range = `${dateLabel(scope.since, scope.timezone)} – ${dateLabel(scope.until, scope.timezone)} ${zoneLabel(scope.until, scope.timezone)}`;
   const collected = collectedAt
     ? `collected ${ago(collectedAt, screen.now)}`
     : "nothing collected yet";
@@ -209,13 +201,13 @@ function activityLines(screen: Screen, digest: ActivityDigest): string[] {
     interval === "hour"
       ? hour(start, scope.timezone)
       : interval === "day"
-        ? `${weekday(start, scope.timezone)} ${day(start, scope.timezone)}`
-        : `week of ${day(start, scope.timezone)}`;
+        ? `${weekday(start, scope.timezone)} ${dateLabel(start, scope.timezone)}`
+        : `week of ${dateLabel(start, scope.timezone)}`;
   if (activity.length > MOST_ROWS_AS_BARS) {
     const peak = activity.reduce((best, item) => (item.commits > best.commits ? item : best));
     return [
       heading(screen, "Activity", `commits per ${interval}`),
-      `  ${paint(screen, day(activity[0].start, scope.timezone), "dim")} ${paint(screen, sparkline(activity.map(item => item.commits)), "cyan")} ${paint(screen, day(activity[activity.length - 1].start, scope.timezone), "dim")}`,
+      `  ${paint(screen, dateLabel(activity[0].start, scope.timezone), "dim")} ${paint(screen, sparkline(activity.map(item => item.commits)), "cyan")} ${paint(screen, dateLabel(activity[activity.length - 1].start, scope.timezone), "dim")}`,
       paint(screen, `  busiest ${label(peak.start)} with ${plural(peak.commits, "commit")}`, "dim"),
     ];
   }
@@ -288,7 +280,7 @@ export function renderSummary(digest: ActivityDigest, screen: Screen, commits = 
         out.push(
           ...table(
             repo.recent.map(commit => [
-              paint(screen, day(commit.timestamp, scope.timezone), "dim"),
+              paint(screen, dateLabel(commit.timestamp, scope.timezone), "dim"),
               paint(screen, commit.sha.slice(0, 7), "yellow"),
               commit.subject,
               paint(screen, commit.contributor, "dim"),

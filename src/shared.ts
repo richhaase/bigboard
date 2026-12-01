@@ -15,10 +15,14 @@ export type RepositoryFilter = string;
 export type BoardViewMode = "activity" | "people";
 export type BoardMetric = "commits" | "lines";
 
-export interface BoardQuery {
-  days: PeriodDays;
+export interface ScopeQuery {
+  days: number;
   repository: RepositoryFilter;
   compare: boolean;
+}
+
+export interface BoardQuery extends ScopeQuery {
+  days: PeriodDays;
 }
 
 export interface ConfiguredRepository {
@@ -180,14 +184,14 @@ export interface RefreshProgress {
   message: string;
 }
 
-export interface BoardSnapshot {
+export interface BoardSnapshot<Q extends ScopeQuery = BoardQuery> {
   initialView?: BoardViewMode;
   refresh?: RefreshProgress | null;
   boardId: string;
   revision: number;
   snapshotId: string;
   updatedAt: string;
-  query: BoardQuery;
+  query: Q;
   scope: { since: string; until: string; timezone: string };
   coverage: { source: "git"; complete: boolean; note: string; repositories: RepositoryCoverage[] };
   configuration: { revision: number; repositories: string[]; needsRefresh: boolean };
@@ -301,7 +305,7 @@ export interface DigestCommit {
 }
 
 export interface ActivityDigest {
-  query: { days: number; repository: RepositoryFilter; compare: boolean };
+  query: ScopeQuery;
   scope: BoardSnapshot["scope"];
   coverage: BoardSnapshot["coverage"];
   collectedAt: string | null;
@@ -338,11 +342,11 @@ export interface EvidenceSelection {
   personId?: string;
 }
 
-export interface ProjectedBoard {
+export interface ProjectedBoard<Q extends ScopeQuery = BoardQuery> {
   boardId: string;
   revision: number;
   updatedAt: string;
-  query: BoardQuery;
+  query: Q;
 }
 
 export interface ProjectedWorkspace extends PanelWorkspace {

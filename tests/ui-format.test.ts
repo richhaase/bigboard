@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { dateLabel } from "../src/calendar";
 import type { ActivityBucket, BoardHighlight } from "../src/shared";
+import { ago } from "../src/time";
 import {
-  age,
   axisLabel,
   columnName,
-  dateLabel,
   githubLink,
   highlightText,
   intervalLabel,
@@ -21,7 +21,7 @@ import {
 
 const NOW = Date.parse("2026-11-17T12:00:00.000Z");
 const MINUTE = 60_000;
-const ago = (milliseconds: number) => new Date(NOW - milliseconds).toISOString();
+const before = (milliseconds: number) => new Date(NOW - milliseconds).toISOString();
 
 test("ages read as just now, minutes, hours up to two days, then days", () => {
   const cases: Array<[number, string]> = [
@@ -35,7 +35,7 @@ test("ages read as just now, minutes, hours up to two days, then days", () => {
     [10 * 24 * 60 * MINUTE, "10d ago"],
     [-5 * MINUTE, "just now"],
   ];
-  for (const [elapsed, expected] of cases) assert.equal(age(ago(elapsed), NOW), expected);
+  for (const [elapsed, expected] of cases) assert.equal(ago(before(elapsed), NOW), expected);
 });
 
 test("a fetch is stale only after seven days, and a missing fetch time is not stale", () => {

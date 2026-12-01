@@ -176,6 +176,14 @@ export function zoneLabel(instant: string, timezone: string): string {
   );
 }
 
+export function dateLabel(instant: string, timezone = "UTC"): string {
+  return new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    timeZone: timezone,
+  }).format(new Date(instant));
+}
+
 export function localMoment(instant: string, timezone: string): string {
   return new Intl.DateTimeFormat("en-US", {
     timeZone: timezone,

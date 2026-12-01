@@ -1,3 +1,4 @@
+import { dateLabel } from "../calendar";
 import {
   type ActivityBucket,
   type BoardHighlight,
@@ -12,14 +13,6 @@ export const compact = new Intl.NumberFormat("en-US", {
   notation: "compact",
   maximumFractionDigits: 1,
 });
-
-export function dateLabel(value: string, timezone = "UTC"): string {
-  return new Intl.DateTimeFormat("en-US", {
-    month: "short",
-    day: "numeric",
-    timeZone: timezone,
-  }).format(new Date(value));
-}
 
 export function moment(value: string, timezone: string): string {
   return new Intl.DateTimeFormat("en-US", {
@@ -52,14 +45,6 @@ export function axisLabel(value: string, interval: BucketInterval, timezone: str
         timeZone: timezone,
       }).format(new Date(value))
     : dateLabel(value, timezone);
-}
-
-export function age(value: string, now = Date.now()): string {
-  const minutes = Math.max(0, Math.round((now - Date.parse(value)) / 60_000));
-  if (minutes < 1) return "just now";
-  if (minutes < 60) return `${minutes}m ago`;
-  const hours = Math.round(minutes / 60);
-  return hours < 48 ? `${hours}h ago` : `${Math.round(hours / 24)}d ago`;
 }
 
 export const INTERVAL_TEXT: Record<BucketInterval, { chart: string; instruction: string }> = {
