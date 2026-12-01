@@ -1,0 +1,13 @@
+{
+  "name": "bigboard",
+  "version": "0.8.1",
+  "description": "Explore repository activity and contributors with your agent.",
+  "author": {
+    "name": "Rich Haase",
+    "url": "https://github.com/richhaase"
+  },
+  "repository": "https://github.com/richhaase/toolshed",
+  "license": "MIT",
+  "skills": "./skills/",
+  "mcpServers": "./mcp.claude.json"
+}

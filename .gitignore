@@ -31,3 +31,5 @@ dist/
 
 xcuserdata/
 *.xcuserstate
+
+/engine/node_modules/
