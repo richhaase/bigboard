@@ -1,5 +1,5 @@
+import type { RefreshResult } from "./board-store";
 import { localMoment, zoneLabel } from "./calendar";
-import type { RefreshResult } from "./core";
 import type {
   ActivityDigest,
   BoardMetric,

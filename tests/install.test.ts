@@ -19,7 +19,7 @@ import { join } from "node:path";
 import { type TestContext, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { SCHEMA_VERSION } from "../src/core";
+import { SCHEMA_VERSION } from "../src/board-store";
 import { type DoctorReport, doctorText } from "../src/install";
 
 const exec = promisify(execFile);

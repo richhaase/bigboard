@@ -1,5 +1,5 @@
 import { parseArgs } from "node:util";
-import { BoardStore } from "./core";
+import { BoardStore } from "./board-store";
 import { describeError } from "./errors";
 import { digestText, peopleListText, refreshText, sourcesText } from "./format";
 import { doctor, doctorText, install, installText } from "./install";

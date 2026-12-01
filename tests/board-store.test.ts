@@ -4,7 +4,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { type TestContext, test } from "node:test";
-import { BoardError, BoardStore, SCHEMA_VERSION } from "../src/core";
+import { BoardError, BoardStore, SCHEMA_VERSION } from "../src/board-store";
 import { describeError } from "../src/errors";
 import { digestText } from "../src/format";
 import type {
@@ -1692,4 +1692,74 @@ test("a store written by the previous schema keeps its data and is stamped with 
   assert.deepEqual(refreshed.notFetched, ["example/other"]);
   const off = await upgraded.configure(undefined, false, undefined, { fetch: false });
   assert.equal(off.fetch, false);
+});
+
+test("unreadable saved settings are named as such and replaced by configuring again", async t => {
+  const { store, open, directory } = await installation(t);
+  await store.configure(undefined, true, 0);
+  await store.refresh();
+  const board = await store.open();
+  store.close();
+  const database = new DatabaseSync(join(directory, "boards.sqlite"));
+  database.prepare("UPDATE workspace SET configuration=? WHERE id=1").run('{"revision":"one"}');
+  database.close();
+
+  const damaged = open();
+  assert.throws(() => damaged.sources(), code("configuration_unreadable"));
+  await assert.rejects(damaged.read(board.boardId), code("configuration_unreadable"));
+  await assert.rejects(damaged.refresh(), code("configuration_unreadable"));
+  const replaced = await damaged.configure([repos[0].path], false);
+  assert.deepEqual(
+    [replaced.revision, replaced.repositories.map(repo => repo.id)],
+    [2, ["example/widget"]],
+  );
+  assert.equal((await damaged.read(board.boardId)).collectedAt, null);
+  assert.equal((await damaged.refresh()).complete, true);
+});
+
+test("unreadable collected history is named as such and rebuilt by a refresh", async t => {
+  const { store, open, directory } = await installation(t);
+  await store.configure(undefined, true, 0);
+  await store.refresh();
+  const board = await store.open();
+  store.close();
+  const database = new DatabaseSync(join(directory, "boards.sqlite"));
+  for (const damage of [
+    '{"id":1}',
+    "not json",
+    '{"id":"c","configRevision":1,"generatedAt":"x","since":"x","until":"x","git":[{"records":[{}]}]}',
+  ]) {
+    database.prepare("UPDATE workspace SET collection=? WHERE id=1").run(damage);
+    const damaged = open();
+    await assert.rejects(damaged.read(board.boardId), code("collection_unreadable"), damage);
+    assert.equal(damaged.sources().repositories.length, 2);
+    damaged.close();
+  }
+  database.close();
+  const rebuilt = open();
+  assert.equal((await rebuilt.refresh()).complete, true);
+  assert.notEqual((await rebuilt.read(board.boardId)).collectedAt, null);
+});
+
+test("a refresh that fails for an unexpected reason says so and leaves earlier history in place", async t => {
+  const { store, data } = await installation(t);
+  await store.configure([repos[0].path], false);
+  await store.refresh();
+  const board = await store.open();
+  const before = await store.read(board.boardId);
+  data.setRecords([
+    { ...commit(repos[0].id, 1, NOW.toISOString()), additions: 1n as unknown as number },
+  ]);
+  await assert.rejects(store.refresh(), code("refresh_failed"));
+  const after = await store.read(board.boardId);
+  assert.equal(after.refresh?.status, "failed");
+  assert.equal(
+    after.refresh?.message,
+    "Source refresh could not finish. Check source coverage and retry.",
+  );
+  assert.deepEqual(
+    [after.collectedAt, after.totals.commits],
+    [before.collectedAt, before.totals.commits],
+  );
+  assert.equal(store.sources().revision, 1);
 });

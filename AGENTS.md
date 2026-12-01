@@ -43,6 +43,20 @@ and the tool descriptions against the code when behaviour changes.
 - Keep the packaged icon embedded in the MCP app and server metadata.
   Metadata support alone does not prove desktop rendering.
 
+## Layout
+
+- `src/main.ts` dispatches commands; `src/cli.ts` runs the terminal ones and
+  `src/mcp.ts` with `src/server.ts` the MCP server.
+- `src/board-store.ts` is the one entry point to stored state. It delegates to
+  `src/store` (SQLite, schema version, saved boards, and validation of stored
+  JSON), `src/sources/settings.ts` (the repository selection),
+  `src/refresh` (fetching, collection, progress, and the open-time freshness
+  rules), and `src/sources/git.ts` (every Git command).
+- `src/projection.ts` and `src/calendar.ts` turn collected history into
+  boards and are shared with the panel in `src/ui`.
+- Stored JSON is parsed through `src/store/schemas.ts`. An unreadable row
+  raises a named error that says how to recover; never cast a stored value.
+
 ## Data and access
 
 - Preserve the existing `bigboard-mcp-app` state directory under

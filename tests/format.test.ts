@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { RefreshResult } from "../src/core";
+import type { RefreshResult } from "../src/board-store";
 import { boardText, digestText, peopleListText, refreshText, sourcesText } from "../src/format";
 import type {
   ActivityDigest,

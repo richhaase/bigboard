@@ -7,7 +7,7 @@ import { AppBridge } from "@modelcontextprotocol/ext-apps/app-bridge";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import type { JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
 import { JSDOM, VirtualConsole } from "jsdom";
-import { BoardStore } from "../src/core";
+import { BoardStore } from "../src/board-store";
 import {
   embedPanelData,
   MAX_PANEL_DATA_LENGTH,

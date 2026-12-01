@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { BoardStore } from "./core";
+import { BoardStore } from "./board-store";
 import { createBigboardServer } from "./server";
 
 export function runMcp(): void {

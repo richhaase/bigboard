@@ -15,9 +15,10 @@ import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
-import { SCHEMA_VERSION, stateDirectory } from "./core";
 import { BoardError } from "./errors";
 import { APP_VERSION } from "./shared";
+import { SCHEMA_VERSION, userVersion } from "./store/database";
+import { STORE_FILE, stateDirectory } from "./store/paths";
 
 const exec = promisify(execFile);
 const SERVER_NAME = "bigboard";
@@ -204,12 +205,12 @@ export async function install(): Promise<InstallReport> {
 }
 
 export async function doctor(): Promise<DoctorReport> {
-  const path = join(stateDirectory(), "boards.sqlite");
+  const path = join(stateDirectory(), STORE_FILE);
   let schemaVersion: number | null = null;
   if (existsSync(path)) {
     const database = new DatabaseSync(path, { readOnly: true });
     try {
-      schemaVersion = Number(database.prepare("PRAGMA user_version").get()!.user_version);
+      schemaVersion = userVersion(database);
     } finally {
       database.close();
     }
@@ -278,11 +279,19 @@ export function installText(report: InstallReport): string {
     "Start a new chat in each harness to pick up the changes.",
   ].join("\n");
 }
+function storeState({ schemaVersion, supportedSchemaVersion }: DoctorReport["store"]): string {
+  if (schemaVersion === null) return "not created yet";
+  if (schemaVersion === 0)
+    return `no schema version yet (this copy writes schema ${supportedSchemaVersion})`;
+  if (schemaVersion > supportedSchemaVersion)
+    return `schema ${schemaVersion}, newer than this copy reads (${supportedSchemaVersion}); update BigBoard`;
+  return `schema ${schemaVersion}`;
+}
 export function doctorText(report: DoctorReport): string {
   const { store } = report;
   return [
     `BigBoard ${report.version}`,
-    `Store: ${store.path}, ${!store.exists ? "not created yet" : store.schemaVersion === 0 ? `no schema version yet (this copy writes schema ${store.supportedSchemaVersion})` : `schema ${store.schemaVersion}${store.schemaVersion! > store.supportedSchemaVersion ? `, newer than this copy reads (${store.supportedSchemaVersion}); update BigBoard` : ""}`}.`,
+    `Store: ${store.path}, ${storeState(store)}.`,
     "",
     `Skills in ${report.skills.directory}: ${report.skills.installed.length ? report.skills.installed.join(", ") : "none; run bigboard install"}`,
     ...report.skills.links.map(link => `- ${link.path}: ${LINK_TEXT[link.state]}`),

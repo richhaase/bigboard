@@ -6,8 +6,8 @@ import {
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
+import type { BoardStore } from "./board-store";
 import { BIGBOARD_ICON_DATA_URL } from "./branding";
-import type { BoardStore } from "./core";
 import { describeError } from "./errors";
 import { boardText, digestText, evidenceText, peopleText } from "./format";
 import { embedPanelData } from "./panel-data";
