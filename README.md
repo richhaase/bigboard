@@ -9,7 +9,8 @@ collected history.
 
 ## Requirements
 
-- Node.js 24 or later.
+- Node.js 24 or later. Homebrew installs its own Node, currently 26, which
+  is the version BigBoard is built and released on.
 - Git 2.31 or later.
 - Existing local clones with a `github.com` remote and a known remote default
   branch. BigBoard never clones.
@@ -382,6 +383,11 @@ Run `bigboard doctor` first.
 - **The board has not arrived:** ask the agent to reopen it.
 
 ## Development
+
+Development uses the Node version in `.node-version`, currently Node 26, and
+pnpm at the version in `package.json`'s `packageManager`. Install pnpm with
+Homebrew (`brew install pnpm`); Node 25 and later no longer include
+corepack. BigBoard still runs on Node 24, and CI tests both.
 
 ```sh
 fnm install

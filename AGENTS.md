@@ -9,7 +9,11 @@ and the tool descriptions against the code when behaviour changes.
 
 ## Development and distribution
 
-- Run Node commands here with `fnm exec` using `.node-version`.
+- Run Node commands here with `fnm exec` using `.node-version`, which pins
+  the Node that Homebrew ships so the bundle is built, checked, and released
+  on what users run. The minimum stays Node 24, tested as the second CI job;
+  do not use an API that Node 24 lacks, and do not raise the minimum without
+  a decision.
 - The version lives in `package.json` alone.
 - Rebuild and commit `bundle/server.cjs`, `bundle/board.html`, and bundled
   third-party licenses. Running the program requires no compiler, dependency
