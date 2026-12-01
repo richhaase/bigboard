@@ -1,7 +1,7 @@
-import { build } from "esbuild";
-import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { build } from "esbuild";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const outdir = join(root, "bundle");
@@ -59,6 +59,6 @@ for (const directory of [...packages].sort()) {
 }
 await writeFile(
   join(outdir, "THIRD_PARTY_LICENSES.txt"),
-  licenses.join("\n\n--------------------\n\n") + "\n",
+  `${licenses.join("\n\n--------------------\n\n")}\n`,
 );
 console.log("Built self-contained server, MCP App HTML, and bundled licenses.");

@@ -5,7 +5,6 @@ import { AppBridge } from "@modelcontextprotocol/ext-apps/app-bridge";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import type { CallToolResult, JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
 import { JSDOM, VirtualConsole } from "jsdom";
-import { BoardController } from "../src/ui/controller.js";
 import type {
   ActivityRecord,
   BoardQuery,
@@ -16,6 +15,7 @@ import type {
   RefreshProgress,
   SelectionContext,
 } from "../src/shared.js";
+import { BoardController } from "../src/ui/controller.js";
 
 type ContextUpdate = Parameters<NonNullable<AppBridge["onupdatemodelcontext"]>>[0];
 type ChatMessage = Parameters<NonNullable<AppBridge["onmessage"]>>[0];

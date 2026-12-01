@@ -364,7 +364,9 @@ fnm exec npm ci
 fnm exec npm run check
 ```
 
-`npm run check` typechecks, rebuilds the bundle, and runs the tests. Tests run
+`npm run check` typechecks, checks formatting and lint rules with Biome,
+rebuilds the bundle, and runs the tests. `npm run format` applies the
+formatting and the safe lint fixes. Tests run
 with `TZ=UTC`, use temporary Git repositories and state, and do not reach the
 network. `bundle/server.cjs`, `bundle/board.html`, and the bundled third-party
 licenses are committed, and CI rejects a bundle that differs from a fresh

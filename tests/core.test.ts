@@ -3,10 +3,10 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { test, type TestContext } from "node:test";
+import { type TestContext, test } from "node:test";
 import { BoardError, BoardStore, SCHEMA_VERSION } from "../src/core";
-import { digestText } from "../src/format";
 import { describeError } from "../src/errors";
+import { digestText } from "../src/format";
 import type {
   ActivityRecord,
   ConfiguredRepository,
@@ -148,7 +148,7 @@ async function installation(t: TestContext) {
     return store;
   };
   t.after(async () => {
-    stores.forEach(store => store.close());
+    for (const store of stores) store.close();
     await rm(directory, { recursive: true, force: true });
   });
   return { directory, data, open, store: open() };
@@ -546,7 +546,7 @@ test("refresh progress is shared across stores without changing an in-flight evi
   });
 
   t.after(() => {
-    gates.forEach(gate => gate.resolve());
+    for (const gate of gates) gate.resolve();
   });
   const initial = await reader.read(board.boardId);
   assert.equal(initial.refresh?.status, "running");
@@ -582,7 +582,7 @@ test("refresh progress is shared across stores without changing an in-flight evi
 });
 
 test("superseded refresh callbacks cannot replace newer progress or source settings", async t => {
-  const { store, data, open } = await installation(t);
+  const { store, data } = await installation(t);
   const configuration = await store.configure([repos[0].path], false, 0);
   const board = await store.open();
   const entered = deferred(),

@@ -114,11 +114,10 @@ export function peopleListText(people: PeopleResult, sort: BoardMetric): string 
     people.coverage.note,
   ];
   if (people.people.length) lines.push("");
-  people.people.forEach((person, index) =>
+  for (const [index, person] of people.people.entries())
     lines.push(
       `${index + 1}. ${person.name} <${person.identity}>${person.newInPeriod ? " (new)" : ""}: ${person.commits} commits${change(person.commits, person.previousCommits)}, +${person.additions}/-${person.deletions}, in ${person.repositories.join(", ")}`,
-    ),
-  );
+    );
   if (people.totalPeople > people.people.length)
     lines.push(`and ${people.totalPeople - people.people.length} more contributors`);
   return lines.join("\n");

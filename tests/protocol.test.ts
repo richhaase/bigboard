@@ -3,10 +3,10 @@ import { execFile } from "node:child_process";
 import { access, chmod, cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
-import { promisify } from "node:util";
 import { DatabaseSync } from "node:sqlite";
-import { test, type TestContext } from "node:test";
+import { type TestContext, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import {
   getDefaultEnvironment,
@@ -14,10 +14,10 @@ import {
 } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { panelDataFromHtml } from "../src/panel-data";
 import {
-  APP_VERSION,
-  BOARD_RESOURCE_URI,
   type ActivityDigest,
+  APP_VERSION,
   type AreasResult,
+  BOARD_RESOURCE_URI,
   type BoardSnapshot,
   type DiscoveredRepository,
   type EvidenceResult,
@@ -153,7 +153,7 @@ async function installation(t: TestContext) {
       return { code: failed.code, stdout: failed.stdout, stderr: failed.stderr };
     }
   };
-  return { paths, start, stop, configure, cli, stateDirectory, ghCallMarker: fakeGH + ".called" };
+  return { paths, start, stop, configure, cli, stateDirectory, ghCallMarker: `${fakeGH}.called` };
 }
 
 test("clean installed bundle exposes source tools and keeps polling calls headless", async t => {

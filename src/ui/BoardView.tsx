@@ -1,15 +1,15 @@
-import { useState, useSyncExternalStore, type KeyboardEvent } from "react";
+import { type KeyboardEvent, useState, useSyncExternalStore } from "react";
 import { BIGBOARD_ICON_DATA_URL } from "../branding";
 import { zoneLabel } from "../calendar";
 import {
-  PERIOD_DAYS,
-  STALE_FETCH_DAYS,
   type ActivityBucket,
   type ActivityRecord,
   type BoardHighlight,
   type BoardSnapshot,
   type BucketInterval,
+  PERIOD_DAYS,
   type RefreshProgress,
+  STALE_FETCH_DAYS,
 } from "../shared";
 import type { BoardController } from "./controller";
 
@@ -456,6 +456,7 @@ function ActivityChart({
               const isSelected = selected === bucket.start;
               return (
                 <button
+                  type="button"
                   className={`day-column${isSelected ? " selected" : ""}`}
                   key={bucket.start}
                   data-bucket-start={bucket.start}
@@ -643,14 +644,14 @@ export function BoardView({ controller }: { controller: BoardController }) {
           ?.focus();
     });
   };
-  const escape = (event: KeyboardEvent<HTMLElement>) => {
+  const closeOnEscape = (event: KeyboardEvent<HTMLElement>) => {
     if (event.key !== "Escape" || !hasDetails) return;
     if (selected) closeActivity();
     else closePerson();
   };
 
   return (
-    <main className="bigboard" aria-label="BigBoard" onKeyDown={escape}>
+    <main className="bigboard" aria-label="BigBoard" onKeyDown={closeOnEscape}>
       <header className="board-header">
         <div className="wordmark">
           <img src={BIGBOARD_ICON_DATA_URL} alt="" aria-hidden="true" width="34" height="34" />
@@ -660,6 +661,7 @@ export function BoardView({ controller }: { controller: BoardController }) {
           {board && <SourceStatus board={board} timezone={timezone} />}
           {state.local ? (
             <button
+              type="button"
               className="refresh-sources"
               disabled={state.busy}
               onClick={() => void controller.requestRefresh()}
@@ -668,6 +670,7 @@ export function BoardView({ controller }: { controller: BoardController }) {
             </button>
           ) : (
             <button
+              type="button"
               className="refresh-sources"
               disabled={state.busy || refreshRunning || !hasSources}
               onClick={() => void controller.refreshSources()}
@@ -678,17 +681,27 @@ export function BoardView({ controller }: { controller: BoardController }) {
         </div>
       </header>
       <nav className="board-navigation" aria-label="Board views">
-        <button aria-pressed={activity} onClick={() => void controller.setView("activity")}>
+        <button
+          type="button"
+          aria-pressed={activity}
+          onClick={() => void controller.setView("activity")}
+        >
           Activity
         </button>
-        <button aria-pressed={peopleView} onClick={() => void controller.setView("people")}>
+        <button
+          type="button"
+          aria-pressed={peopleView}
+          onClick={() => void controller.setView("people")}
+        >
           People
         </button>
       </nav>
       {state.error && (
         <div className="message error" role="alert">
           <span>{state.error}</span>
-          <button onClick={() => void controller.retry()}>Try again</button>
+          <button type="button" onClick={() => void controller.retry()}>
+            Try again
+          </button>
         </div>
       )}
       {state.local && board?.collectedAt && (
@@ -723,7 +736,11 @@ export function BoardView({ controller }: { controller: BoardController }) {
               This panel is connected but did not receive its board. Ask your agent to reopen it. A
               board that arrives late will still open here.
             </p>
-            <button disabled={state.busy} onClick={() => void controller.requestReopen()}>
+            <button
+              type="button"
+              disabled={state.busy}
+              onClick={() => void controller.requestReopen()}
+            >
               Ask to reopen
             </button>
           </div>
@@ -778,6 +795,7 @@ export function BoardView({ controller }: { controller: BoardController }) {
             <div className="period-control" role="group" aria-label="Date range">
               {PERIOD_DAYS.map(days => (
                 <button
+                  type="button"
                   key={days}
                   aria-pressed={board.query.days === days}
                   disabled={state.busy || !hasSources}
@@ -794,12 +812,14 @@ export function BoardView({ controller }: { controller: BoardController }) {
                 aria-label={activity ? "Chart measure" : "Ranking measure"}
               >
                 <button
+                  type="button"
                   aria-pressed={state.metric === "commits"}
                   onClick={() => void controller.setMetric("commits")}
                 >
                   Commits
                 </button>
                 <button
+                  type="button"
                   aria-pressed={state.metric === "lines"}
                   onClick={() => void controller.setMetric("lines")}
                 >
@@ -902,6 +922,7 @@ export function BoardView({ controller }: { controller: BoardController }) {
                       </div>
                       {board.contributors && (
                         <button
+                          type="button"
                           className="stat-tile stat-action"
                           onClick={() => void controller.setView("people")}
                           aria-label={`${board.contributors.total} contributors. Open People`}
@@ -943,6 +964,7 @@ export function BoardView({ controller }: { controller: BoardController }) {
                         <h2>Highlights</h2>
                         {board.highlights!.map(highlight => (
                           <button
+                            type="button"
                             key={highlight.kind}
                             className="breakdown-row"
                             disabled={state.busy}
@@ -963,6 +985,7 @@ export function BoardView({ controller }: { controller: BoardController }) {
                         </h2>
                         {repositoryTotals.slice(0, 8).map(total => (
                           <button
+                            type="button"
                             key={total.repository}
                             className="breakdown-row repository-row"
                             aria-pressed={board.query.repository === total.repository}
@@ -1046,6 +1069,7 @@ export function BoardView({ controller }: { controller: BoardController }) {
                       <div className="people-inventory" aria-label="People records">
                         {state.people.map((person, index) => (
                           <button
+                            type="button"
                             key={person.id}
                             data-person-id={person.id}
                             className={
@@ -1155,6 +1179,7 @@ export function BoardView({ controller }: { controller: BoardController }) {
                           {state.people.length} of {state.totalPeople}
                         </span>
                         <button
+                          type="button"
                           disabled={state.peopleLoading}
                           onClick={() => void controller.loadMorePeople()}
                         >
@@ -1178,6 +1203,7 @@ export function BoardView({ controller }: { controller: BoardController }) {
                           <h2>{label(selected.start)}</h2>
                         </div>
                         <button
+                          type="button"
                           className="close-detail"
                           aria-label="Close activity evidence"
                           title="Close (Esc)"
@@ -1203,6 +1229,7 @@ export function BoardView({ controller }: { controller: BoardController }) {
                             <h2>{selectedPerson.name}</h2>
                           </div>
                           <button
+                            type="button"
                             className="close-detail"
                             aria-label="Close people evidence"
                             title="Close (Esc)"
@@ -1239,6 +1266,7 @@ export function BoardView({ controller }: { controller: BoardController }) {
                         {state.records.length} of {state.totalRecords}
                       </span>
                       <button
+                        type="button"
                         disabled={state.evidenceLoading}
                         onClick={() => void controller.loadMore()}
                       >
@@ -1276,6 +1304,7 @@ function SelectionAction({
   return (
     <div className="selection-action">
       <button
+        type="button"
         className="explain-button"
         disabled={busy || !ready}
         onClick={() => void controller.explainSelection()}

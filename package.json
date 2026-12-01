@@ -1,6 +1,12 @@
 {
   "name": "bigboard",
   "version": "4.0.0",
+  "description": "Commit activity and contributors across your repositories, as an in-chat MCP board and terminal commands.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/richhaase/bigboard.git"
+  },
   "private": true,
   "type": "module",
   "engines": {
@@ -9,8 +15,11 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit",
+    "lint": "biome ci .",
+    "format": "biome check --write .",
+    "pretest": "npm run build",
     "test": "TZ=UTC tsx --test tests/*.test.ts",
-    "check": "npm run typecheck && npm run build && npm test"
+    "check": "npm run typecheck && npm run lint && npm test"
   },
   "dependencies": {
     "@modelcontextprotocol/ext-apps": "1.7.5",

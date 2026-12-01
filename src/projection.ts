@@ -1,21 +1,20 @@
 import {
   calendarEdges,
+  type Edge,
   edgeIndex,
   intervalFor,
   periodFor,
   previousEdge,
   resolveTimezone,
-  type Edge,
 } from "./calendar";
 import { BoardError } from "./errors";
-import { MAX_EVIDENCE_FILES, PERIOD_DAYS } from "./shared";
 import type {
-  BoardMetric,
   ActivityDigest,
   ActivityRecord,
-  AreaTotal,
   AreasResult,
+  AreaTotal,
   BoardHighlight,
+  BoardMetric,
   BoardQuery,
   BoardSnapshot,
   EvidenceResult,
@@ -26,6 +25,7 @@ import type {
   RepositoryCoverage,
   RepositoryTotal,
 } from "./shared";
+import { MAX_EVIDENCE_FILES, PERIOD_DAYS } from "./shared";
 
 const PAGE_SIZE = 25;
 const MAX_BUCKET_RECORDS = 420;

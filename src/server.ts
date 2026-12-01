@@ -1,15 +1,16 @@
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import {
+  RESOURCE_MIME_TYPE,
   registerAppResource,
   registerAppTool,
-  RESOURCE_MIME_TYPE,
 } from "@modelcontextprotocol/ext-apps/server";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import { BoardStore } from "./core";
+import { BIGBOARD_ICON_DATA_URL } from "./branding";
+import type { BoardStore } from "./core";
 import { describeError } from "./errors";
-import { embedPanelData } from "./panel-data";
 import { boardText, digestText, evidenceText, peopleText } from "./format";
+import { embedPanelData } from "./panel-data";
 import {
   APP_VERSION,
   AUTO_REFRESH_HOURS,
@@ -19,7 +20,6 @@ import {
   OPEN_WAIT_SECONDS,
   PERIOD_DAYS,
 } from "./shared";
-import { BIGBOARD_ICON_DATA_URL } from "./branding";
 
 const boardId = z.string().uuid();
 const annotations = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };

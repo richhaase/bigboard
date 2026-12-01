@@ -8,6 +8,7 @@ import {
   readlinkSync,
   realpathSync,
   rmSync,
+  type Stats,
   symlinkSync,
 } from "node:fs";
 import { homedir } from "node:os";
@@ -103,7 +104,7 @@ function linkTargets(names: string[]): Array<{ path: string; target: string }> {
   );
 }
 function linkState(path: string, target: string): LinkState {
-  let stat;
+  let stat: Stats;
   try {
     stat = lstatSync(path);
   } catch {

@@ -3,14 +3,8 @@ import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import {
-  collectGitHistory,
-  describeRepository,
-  discoverRepositories,
-  fetchRepository,
-  importNativeSources,
-  probeRepository,
-} from "./sources/git";
+import { machineTimezone } from "./calendar";
+import { BoardError, describeError } from "./errors";
 import {
   projectAreas,
   projectCoverage,
@@ -21,25 +15,27 @@ import {
   snapshotIdFor,
   validateQuery,
 } from "./projection";
-import { machineTimezone } from "./calendar";
-import { BoardError, describeError } from "./errors";
-export { BoardError } from "./errors";
 import {
-  AUTO_REFRESH_HOURS,
-  COLLECTION_DAYS,
-  FETCH_INTERVAL_MINUTES,
-  OPEN_WAIT_SECONDS,
-} from "./shared";
+  collectGitHistory,
+  describeRepository,
+  discoverRepositories,
+  fetchRepository,
+  importNativeSources,
+  probeRepository,
+} from "./sources/git";
+
+export { BoardError } from "./errors";
+
 import type {
-  BoardMetric,
   ActivityDigest,
   AreasResult,
-  DiscoveredRepository,
+  BoardMetric,
   BoardQuery,
   BoardSnapshot,
   BoardUnchanged,
   CollectedWorkspace,
   ConfiguredRepository,
+  DiscoveredRepository,
   EvidenceResult,
   GitCollectionResult,
   PanelWorkspace,
@@ -47,8 +43,15 @@ import type {
   RefreshProgress,
   SourceConfiguration,
 } from "./shared";
+import {
+  AUTO_REFRESH_HOURS,
+  COLLECTION_DAYS,
+  FETCH_INTERVAL_MINUTES,
+  OPEN_WAIT_SECONDS,
+} from "./shared";
 
 export type { EvidenceResult } from "./shared";
+
 const DAY = 86_400_000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const DEFAULT_QUERY: BoardQuery = { days: 7, repository: "all", compare: false };

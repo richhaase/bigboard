@@ -1,14 +1,14 @@
 import { spawn } from "node:child_process";
-import { readFile, readdir, realpath, stat } from "node:fs/promises";
+import { readdir, readFile, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { isAbsolute, join, resolve } from "node:path";
-import { MAX_EVIDENCE_FILES } from "../shared";
+import { isAbsolute, join } from "node:path";
 import type {
   ActivityRecord,
   ConfiguredRepository,
   FileChange,
   GitCollectionResult,
 } from "../shared";
+import { MAX_EVIDENCE_FILES } from "../shared";
 
 const MAX_COMMITS = 20_000;
 const MAX_LINE_COMMITS = MAX_COMMITS;
@@ -660,7 +660,7 @@ export async function collectGitHistory(
               "--",
             ],
             options.signal,
-            batch.map(record => record.sha).join("\n") + "\n",
+            `${batch.map(record => record.sha).join("\n")}\n`,
             Math.min(15_000, remaining),
           );
           const changes = parseNumstat(output);

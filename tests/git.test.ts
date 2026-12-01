@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { chmod, mkdtemp, readFile, realpath, rm, writeFile, mkdir } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { type TestContext, test } from "node:test";
 import { promisify } from "node:util";
-import { test, type TestContext } from "node:test";
 import {
   collectGitHistory,
   describeRepository,
@@ -202,7 +202,7 @@ test("shallow history remains explicitly incomplete", async t => {
   await writeFile(join(repo.directory, "content.txt"), "one\n");
   const initial = await repo.commit("Available shallow root");
   await repo.publish();
-  await writeFile(join(repo.directory, ".git", "shallow"), initial + "\n");
+  await writeFile(join(repo.directory, ".git", "shallow"), `${initial}\n`);
   const result = await collectGitHistory(await describeRepository(repo.directory), range);
   assert.equal(result.shallow, true);
   assert.equal(result.complete, false);

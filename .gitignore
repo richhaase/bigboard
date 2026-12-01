@@ -1,25 +1,6 @@
-# Binaries
-*.exe
-*.exe~
-*.dll
-*.so
-*.dylib
-*.test
-
-# Coverage
-*.out
-coverage.*
-*.coverprofile
-profile.cov
-
-# Env
-.env
-
-# Build output
-bin/
-dist/
-
-# Editor
-.claude/settings.local.json
-
 /node_modules/
+/coverage/
+*.log
+.env
+.DS_Store
+.claude/settings.local.json

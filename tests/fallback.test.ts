@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test, type TestContext } from "node:test";
+import { type TestContext, test } from "node:test";
 import { AppBridge } from "@modelcontextprotocol/ext-apps/app-bridge";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import type { JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
@@ -16,23 +16,22 @@ import {
   panelDataFromHtml,
 } from "../src/panel-data";
 import {
-  BOARD_RESOURCE_URI,
-  PERIOD_DAYS,
   type ActivityRecord,
+  BOARD_RESOURCE_URI,
   type BoardSnapshot,
   type ConfiguredRepository,
   type EvidenceResult,
-  type PanelWorkspace,
+  PERIOD_DAYS,
   type PeopleResult,
   type SelectionContext,
 } from "../src/shared";
-import { FallbackBridge, LocalBoard } from "../src/ui/fallback";
 import {
+  type BoardBridge,
   BoardController,
   OPENING_WAIT_MILLISECONDS,
-  type BoardBridge,
   type ToolResult,
 } from "../src/ui/controller";
+import { FallbackBridge, LocalBoard } from "../src/ui/fallback";
 
 const DAY = 86_400_000;
 const NOW = new Date("2026-11-17T12:00:00.000Z");
