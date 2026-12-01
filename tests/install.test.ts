@@ -11,6 +11,7 @@ import {
   readlink,
   realpath,
   rm,
+  symlink,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -19,6 +20,7 @@ import { type TestContext, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { SCHEMA_VERSION } from "../src/core";
+import { type DoctorReport, doctorText } from "../src/install";
 
 const exec = promisify(execFile);
 const SKILLS = ["bigboard-configure", "bigboard-explore"];
@@ -28,7 +30,7 @@ echo "$*" >> "$0.calls"
 case "$1 $2" in
   "mcp get") [ -f "$state" ] || { echo "No MCP server named bigboard" >&2; exit 1; }; cat "$state" ;;
   "mcp remove") mv "$state" "$state.old" ;;
-  "mcp add") while [ "$1" != "--" ]; do shift; done; shift; echo "command: $*" > "$state" ;;
+  "mcp add") [ -f "$0.fail" ] && { echo "synthetic registration failure" >&2; echo "second line" >&2; exit 1; }; while [ "$1" != "--" ]; do shift; done; shift; echo "command: $*" > "$state" ;;
   *) exit 2 ;;
 esac
 `;
@@ -204,4 +206,115 @@ test("install replaces a registration for another path, skips a missing harness,
     /\.agents\/skills\/bigboard-explore: something else is already there; left as it is/,
   );
   assert.equal(await readFile(join(foreign, "SKILL.md"), "utf8"), "synthetic\n");
+});
+
+for (const [kind, plant] of [
+  [
+    "a link to another target",
+    (path: string) => symlink("/synthetic/elsewhere/bigboard-explore", path),
+  ],
+  [
+    "a link whose target is gone",
+    (path: string) => symlink(join(path, "..", "missing-target"), path),
+  ],
+  ["a plain file", (path: string) => writeFile(path, "synthetic\n")],
+] as const)
+  test(`install leaves ${kind} where a skill link would go and reports the conflict`, async t => {
+    const { home, run } = await installation(t);
+    const path = join(home, ".claude", "skills", "bigboard-explore");
+    await mkdir(join(home, ".claude", "skills"));
+    await plant(path);
+    const before = await lstat(path);
+    const result = await run(["install", "--json"]);
+    const report = JSON.parse(result.stdout);
+    assert.equal(result.code, 1, result.stdout);
+    assert.equal(report.ok, false);
+    assert.deepEqual(
+      report.skills.links.filter((link: { state: string }) => link.state !== "linked"),
+      [{ path, state: "conflict" }],
+    );
+    const after = await lstat(path);
+    assert.deepEqual([after.isSymbolicLink(), after.ino], [before.isSymbolicLink(), before.ino]);
+    const doctor = await run(["doctor"]);
+    assert.match(doctor.stdout, /bigboard-explore: something else is already there; left as it is/);
+  });
+
+test("a registration the harness rejects is reported with its first line and fails the install", async t => {
+  const { bin, run, calls } = await installation(t);
+  await writeFile(join(bin, "codex.fail"), "");
+  const result = await run(["install", "--json"]);
+  const report = JSON.parse(result.stdout);
+  assert.equal(result.code, 1, result.stdout);
+  assert.equal(report.ok, false);
+  assert.deepEqual(report.servers, [
+    { harness: "claude", state: "registered" },
+    { harness: "codex", state: "failed", detail: "synthetic registration failure" },
+  ]);
+  assert.ok(report.skills.links.every((link: { state: string }) => link.state === "linked"));
+  const text = await run(["install"]);
+  assert.equal(text.code, 1);
+  assert.match(text.stdout, /could not finish installing/);
+  assert.match(text.stdout, /- codex: could not be registered \(synthetic registration failure\)/);
+  assert.equal((await calls("codex")).filter(call => call.startsWith("mcp add")).length, 2);
+  await rm(join(bin, "codex.fail"));
+  assert.equal((await run(["install"])).code, 0);
+});
+
+test("install links nothing when no harness folder exists and honours a custom data folder", async t => {
+  const { root, home, run } = await installation(t);
+  await rm(join(home, ".claude"), { recursive: true });
+  await rm(join(home, ".agents"), { recursive: true });
+  const data = join(root, "custom-data");
+  const result = await run(["install", "--json"], { XDG_DATA_HOME: data });
+  const report = JSON.parse(result.stdout);
+  assert.equal(result.code, 0, result.stdout);
+  assert.deepEqual(report.skills.links, []);
+  assert.equal(report.skills.directory, join(data, "bigboard", "skills"));
+  assert.deepEqual((await readdir(join(data, "bigboard", "skills"))).sort(), SKILLS);
+  assert.deepEqual(await readdir(home), []);
+  const text = await run(["install"], { XDG_DATA_HOME: data });
+  assert.match(text.stdout, /- no harness skill folders found/);
+  const relative = JSON.parse(
+    (await run(["install", "--json"], { XDG_DATA_HOME: "relative/data" })).stdout,
+  );
+  assert.equal(relative.skills.directory, join(home, ".local", "share", "bigboard", "skills"));
+});
+
+test("doctor describes a store with no schema version and one newer than this copy reads", () => {
+  const report = (schemaVersion: number | null): DoctorReport => ({
+    version: "0.0.0",
+    command: ["/synthetic/node", "/synthetic/server.cjs", "mcp"],
+    store: {
+      path: "/synthetic/boards.sqlite",
+      exists: schemaVersion !== null,
+      schemaVersion,
+      supportedSchemaVersion: SCHEMA_VERSION,
+    },
+    skills: { directory: "/synthetic/skills", installed: [], links: [] },
+    servers: [{ harness: "claude", state: "not_installed" }],
+  });
+  assert.match(
+    doctorText(report(null)),
+    /^Store: \/synthetic\/boards\.sqlite, not created yet\.$/m,
+  );
+  assert.match(
+    doctorText(report(0)),
+    new RegExp(`no schema version yet \\(this copy writes schema ${SCHEMA_VERSION}\\)\\.$`, "m"),
+  );
+  assert.match(
+    doctorText(report(SCHEMA_VERSION)),
+    new RegExp(`, schema ${SCHEMA_VERSION}\\.$`, "m"),
+  );
+  assert.match(
+    doctorText(report(SCHEMA_VERSION + 1)),
+    new RegExp(
+      `schema ${SCHEMA_VERSION + 1}, newer than this copy reads \\(${SCHEMA_VERSION}\\); update BigBoard\\.$`,
+      "m",
+    ),
+  );
+  assert.match(
+    doctorText(report(null)),
+    /Skills in \/synthetic\/skills: none; run bigboard install/,
+  );
+  assert.match(doctorText(report(null)), /- claude: command not found, skipped/);
 });

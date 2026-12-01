@@ -286,7 +286,24 @@ test("discovery finds GitHub clones with a known default branch and reports when
     "origin",
     "https://example.invalid/sample/elsewhere.git",
   ]);
-  await mkdir(join(root, "work", "node_modules", "ignored"), { recursive: true });
+  const hidden = [
+    ["work", "node_modules", "ignored"],
+    ["work", ".cache", "ignored"],
+    ["work", "a", "b", "c", "d", "too-deep"],
+  ];
+  for (const [index, parts] of hidden.entries()) {
+    const clone = await fixture(t, join(root, ...parts));
+    await clone.git([
+      "remote",
+      "set-url",
+      "origin",
+      `https://github.com/sample/hidden-${index}.git`,
+    ]);
+    await writeFile(join(clone.directory, "content.txt"), "hidden\n");
+    await clone.commit("Hidden source");
+    await clone.publish();
+    assert.equal((await describeRepository(clone.directory)).id, `sample/hidden-${index}`);
+  }
   const found = await discoverRepositories([join(root, "work")]);
   assert.deepEqual(
     found.map(item => [item.id, item.path, item.defaultBranch]),

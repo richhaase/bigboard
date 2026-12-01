@@ -65,6 +65,11 @@ and the tool descriptions against the code when behaviour changes.
   settings that are common and harmless once overridden, such as a hooks
   path. Tests must not
   reach the network: use `BIGBOARD_FETCH=0`, a fake, or a local remote.
+- Tests load `tests/helpers/environment.ts` first. It clears `BIGBOARD_*`,
+  `XDG_*`, and `GIT_*` variables, ignores the machine's Git configuration, and
+  points SSH at a command that fails, so a test cannot depend on the machine
+  or reach the network. Do not make a test pass by returning early; use
+  `t.skip` with a reason. Give boolean assertions a message that shows why.
 - Periods and intervals are calendar days in the machine's time zone, computed
   in `src/calendar.ts`; the zone travels with the workspace so the server and
   the panel agree. Tests run with `TZ=UTC` and name another zone explicitly.

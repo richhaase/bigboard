@@ -18,7 +18,7 @@
     "lint": "biome ci .",
     "format": "biome check --write .",
     "pretest": "npm run build",
-    "test": "TZ=UTC tsx --test tests/*.test.ts",
+    "test": "TZ=UTC tsx --import ./tests/helpers/environment.ts --test tests/*.test.ts",
     "check": "npm run typecheck && npm run lint && npm test"
   },
   "dependencies": {

@@ -24,7 +24,7 @@ test("the package and its skills carry consistent identities without title overr
     const ui = await readFile(new URL("agents/openai.yaml", skill), "utf8");
     assert.doesNotMatch(ui, /^\s*display_name\s*:/m);
     const prompt = /^\s*default_prompt:\s*"(.*)"\s*$/m.exec(ui)?.[1];
-    if (prompt) assert.ok(prompt.includes(`$${name}`));
+    assert.ok(prompt?.includes(`$${name}`), `${directory.name} default_prompt: ${prompt}`);
   }
   assert.deepEqual(names.sort(), ["bigboard-configure", "bigboard-explore"]);
 });

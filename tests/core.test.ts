@@ -958,11 +958,9 @@ test("opening collects in the background only when the collection is missing or 
     if (previous === undefined) delete process.env.BIGBOARD_AUTO_REFRESH;
     else process.env.BIGBOARD_AUTO_REFRESH = previous;
   }
-  if (previous !== "0") {
-    assert.equal(store.refreshIfStale(), true);
-    await new Promise(resolve => setTimeout(resolve, 20));
-    assert.equal(data.calls.git, 4);
-  }
+  assert.equal(store.refreshIfStale(), true);
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(data.calls.git, 4);
 });
 
 test("People can rank by lines changed with their own cursor and previous-period lines", async t => {
@@ -1330,7 +1328,6 @@ test("opening does not wait when refreshes are manual, a refresh just failed, or
     else process.env.BIGBOARD_AUTO_REFRESH = previous;
   }
   assert.equal(data.calls.probe, 0);
-  if (previous === "0") return;
   const entered = deferred(),
     gate = deferred();
   data.delayGit(async () => {
@@ -1431,7 +1428,6 @@ test("refresh fetches every clone first and names the ones it could not fetch, a
     else process.env.BIGBOARD_FETCH = previous;
   }
   assert.equal(data.calls.fetch, 2);
-  if (previous === "0") return;
   data.onFetch(() => true);
   assert.deepEqual((await store.refresh()).notFetched, []);
   assert.equal(data.calls.fetch, 3);
@@ -1439,7 +1435,6 @@ test("refresh fetches every clone first and names the ones it could not fetch, a
 
 test("opening fetches clones not fetched recently, collects what the fetch brought in, and records a failed fetch", async t => {
   const { store, data, open, directory } = await installation(t);
-  if (process.env.BIGBOARD_FETCH === "0" || process.env.BIGBOARD_AUTO_REFRESH === "0") return;
   await store.configure(undefined, true, 0);
   data.setTip("example/widget", "a".repeat(40), "2026-11-17T11:58:00.000Z");
   data.setTip("example/other", "a".repeat(40), "2026-11-17T09:00:00.000Z");
@@ -1490,7 +1485,6 @@ test("opening fetches clones not fetched recently, collects what the fetch broug
 
 test("opening does not mark clones it had no time to fetch, and a clone that cannot be collected does not force a refresh every time", async t => {
   const { data, directory } = await installation(t);
-  if (process.env.BIGBOARD_FETCH === "0" || process.env.BIGBOARD_AUTO_REFRESH === "0") return;
   const extra: ConfiguredRepository[] = Array.from({ length: 8 }, (_, index) => ({
     id: `example/extra-${index}`,
     path: `/example/extra-${index}`,
@@ -1562,7 +1556,6 @@ test("opening does not mark clones it had no time to fetch, and a clone that can
 
 test("a clone whose collection fails is not judged changed on every open", async t => {
   const { store, data } = await installation(t);
-  if (process.env.BIGBOARD_AUTO_REFRESH === "0") return;
   await store.configure(undefined, true, 0);
   data.setTip("example/widget", "a".repeat(40), "2026-11-17T11:59:00.000Z");
   data.setTip("example/other", "a".repeat(40), "2026-11-17T11:59:00.000Z");
@@ -1659,4 +1652,44 @@ test("periods are calendar days in the machine's time zone and the last interval
   const invalid = new BoardStore(directory, { ...data.dependencies, timezone: () => "Not/AZone" });
   t.after(() => invalid.close());
   assert.equal((await invalid.read(week.boardId)).scope.timezone, "UTC");
+});
+
+test("a store written by the previous schema keeps its data and is stamped with the current one", async t => {
+  const { store, data, open, directory } = await installation(t);
+  await store.configure(undefined, true, 0);
+  data.setTip("example/widget", "a".repeat(40), "2026-11-17T11:59:00.000Z");
+  data.setTip("example/other", "a".repeat(40), "2026-11-17T11:59:00.000Z");
+  await store.refresh();
+  const board = await store.open();
+  store.close();
+  const database = new DatabaseSync(join(directory, "boards.sqlite"));
+  const row = database.prepare("SELECT configuration,collection FROM workspace WHERE id=1").get()!;
+  const configuration = JSON.parse(String(row.configuration));
+  const collection = JSON.parse(String(row.collection));
+  delete configuration.fetch;
+  for (const git of collection.git) delete git.fetchFailed;
+  database
+    .prepare("UPDATE workspace SET configuration=?,collection=? WHERE id=1")
+    .run(JSON.stringify(configuration), JSON.stringify(collection));
+  database.exec("PRAGMA user_version = 1");
+  database.close();
+
+  const upgraded = open();
+  assert.equal(upgraded.schemaVersion(), SCHEMA_VERSION);
+  assert.equal("fetch" in upgraded.sources(), false);
+  const read = await upgraded.read(board.boardId);
+  assert.deepEqual(
+    [read.snapshotId, read.totals.commits, read.collectedAt],
+    [board.snapshotId, board.totals.commits, board.collectedAt],
+  );
+  assert.deepEqual(
+    read.coverage.repositories.map(repo => repo.fetchFailed ?? false),
+    [false, false],
+  );
+  assert.equal(await upgraded.bringUpToDate(), false);
+  data.onFetch(id => id === "example/widget");
+  const refreshed = await upgraded.refresh();
+  assert.deepEqual(refreshed.notFetched, ["example/other"]);
+  const off = await upgraded.configure(undefined, false, undefined, { fetch: false });
+  assert.equal(off.fetch, false);
 });
