@@ -1240,7 +1240,7 @@ test("an unchanged board poll leaves subscribers and selections undisturbed", as
   controller.subscribe(() => {
     updates += 1;
   });
-  await controller.refresh(initial.snapshotId);
+  await controller.reloadBoard(initial.snapshotId);
   assert.equal(updates, 0);
   assert.equal(controller.getState(), selected);
 });

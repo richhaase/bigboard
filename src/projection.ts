@@ -54,6 +54,10 @@ export function snapshotIdFor(boardId: string, revision: number, generation: num
   return `git:${boardId}:${revision}:${generation}`;
 }
 
+export function generationOfSnapshot(snapshotId: string): number {
+  return Number(snapshotId.split(":").at(-1));
+}
+
 function page<T>(items: T[], cursor: string | undefined, selection: (string | null)[]) {
   let offset = 0;
   if (cursor !== undefined) {
@@ -360,12 +364,13 @@ function highlights(
   return result;
 }
 
-export function requireConfigured(repositories: { id: string }[], repository: string): void {
+export function requireConfigured(
+  repositories: { id: string }[],
+  repository: string,
+  message = "Choose a repository returned by list_sources.",
+): void {
   if (repository !== "all" && !repositories.some(repo => repo.id === repository))
-    throw new BoardError(
-      "repository_not_configured",
-      "Choose a repository returned by list_sources.",
-    );
+    throw new BoardError("repository_not_configured", message);
 }
 
 function lineTotals(

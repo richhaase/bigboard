@@ -9,9 +9,9 @@ import type { BoardController, BoardViewState } from "./controller";
 import { intervalLabel } from "./format";
 
 export interface View {
-  activity: boolean;
+  activityView: boolean;
   peopleView: boolean;
-  selected: ActivityBucket | undefined;
+  selectedBucket: ActivityBucket | undefined;
   selectedPerson: PersonSummary | undefined;
   byLines: boolean;
   personValue: (person: { commits: number; additions: number; deletions: number }) => number;
@@ -42,9 +42,9 @@ export interface ViewProps extends ShellProps {
 
 export function describeView(state: BoardViewState): View {
   const board = state.snapshot;
-  const activity = state.view === "activity";
+  const activityView = state.view === "activity";
   const peopleView = state.view === "people";
-  const selected = activity
+  const selectedBucket = activityView
     ? board?.buckets.find(bucket => bucket.start === state.selectedBucket)
     : undefined;
   const selectedPerson = peopleView
@@ -58,9 +58,9 @@ export function describeView(state: BoardViewState): View {
   const interval = board?.interval ?? "day";
   const repositoryTotals = board?.repositories ?? [];
   return {
-    activity,
+    activityView,
     peopleView,
-    selected,
+    selectedBucket,
     selectedPerson,
     byLines,
     personValue,
@@ -79,7 +79,7 @@ export function describeView(state: BoardViewState): View {
     ),
     interval,
     label: (value: string) => intervalLabel(value, interval, timezone),
-    hasDetails: Boolean(selected || selectedPerson),
+    hasDetails: Boolean(selectedBucket || selectedPerson),
     repositoryTotals,
     heatMax: Math.max(1, ...repositoryTotals.flatMap(total => total.series)),
     areaMax: Math.max(1, ...state.areas.map(area => area.commits)),

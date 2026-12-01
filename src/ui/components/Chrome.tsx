@@ -22,7 +22,7 @@ export function BoardHeader(props: ShellProps) {
             type="button"
             className="refresh-sources"
             disabled={state.busy}
-            onClick={() => void controller.requestRefresh()}
+            onClick={() => void controller.askConversationToRefresh()}
           >
             Ask to refresh
           </button>
@@ -43,12 +43,12 @@ export function BoardHeader(props: ShellProps) {
 
 export function ViewTabs(props: ShellProps) {
   const { controller } = props;
-  const { activity, peopleView } = props.view;
+  const { activityView, peopleView } = props.view;
   return (
     <nav className="board-navigation" aria-label="Board views">
       <button
         type="button"
-        aria-pressed={activity}
+        aria-pressed={activityView}
         onClick={() => void controller.setView("activity")}
       >
         Activity
@@ -148,10 +148,10 @@ export function WaitingState(props: ShellProps) {
 
 export function ViewHeading(props: ViewProps) {
   const { board } = props;
-  const { activity, hasCollection, label, timezone } = props.view;
+  const { activityView, hasCollection, label, timezone } = props.view;
   return (
     <div className="view-heading">
-      <h1>{activity ? "Activity" : "People"}</h1>
+      <h1>{activityView ? "Activity" : "People"}</h1>
       {hasCollection && (
         <div className="heading-meta">
           <p className="date-scope">
@@ -167,9 +167,12 @@ export function ViewHeading(props: ViewProps) {
 
 export function Toolbar(props: ViewProps) {
   const { controller, state, board } = props;
-  const { activity, hasSources } = props.view;
+  const { activityView, hasSources } = props.view;
   return (
-    <section className="toolbar" aria-label={activity ? "Activity controls" : "People controls"}>
+    <section
+      className="toolbar"
+      aria-label={activityView ? "Activity controls" : "People controls"}
+    >
       <label className="repository-filter">
         Repository
         <select
@@ -201,7 +204,7 @@ export function Toolbar(props: ViewProps) {
       {hasSources && (
         <fieldset
           className="period-control metric-control"
-          aria-label={activity ? "Chart measure" : "Ranking measure"}
+          aria-label={activityView ? "Chart measure" : "Ranking measure"}
         >
           <button
             type="button"

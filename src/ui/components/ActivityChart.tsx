@@ -1,5 +1,5 @@
 import { type KeyboardEvent, useState } from "react";
-import type { BoardSnapshot } from "../../shared";
+import type { BoardMetric, BoardSnapshot } from "../../shared";
 import {
   axisLabel,
   columnName,
@@ -7,7 +7,6 @@ import {
   count,
   INTERVAL_TEXT,
   intervalLabel,
-  type Metric,
   measure,
   moment,
   priorMeasure,
@@ -22,7 +21,7 @@ export function ActivityChart({
   onSelect,
 }: {
   board: BoardSnapshot;
-  metric: Metric;
+  metric: BoardMetric;
   selected: string | null;
   onSelect: (start: string | null) => void;
 }) {

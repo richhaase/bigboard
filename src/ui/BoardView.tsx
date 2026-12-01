@@ -15,19 +15,21 @@ import {
   ViewTabs,
   WaitingState,
 } from "./components/Chrome";
-import { closeActivityEvidence, closePersonEvidence, DetailPane } from "./components/DetailPane";
+import { DetailPane } from "./components/DetailPane";
 import { PeopleView } from "./components/PeopleView";
 import type { BoardController } from "./controller";
+import { closeActivityEvidence, closePersonEvidence } from "./focus";
 import { describeView } from "./view-model";
 
 export function BoardView({ controller }: { controller: BoardController }) {
   const state = useSyncExternalStore(controller.subscribe, controller.getState);
   const board = state.snapshot;
   const view = describeView(state);
-  const { activity, selected, selectedPerson, hasDetails, hasSources, hasCollection } = view;
+  const { activityView, selectedBucket, selectedPerson, hasDetails, hasSources, hasCollection } =
+    view;
   const closeOnEscape = (event: KeyboardEvent<HTMLElement>) => {
     if (event.key !== "Escape" || !hasDetails) return;
-    if (selected) closeActivityEvidence(controller, selected.start);
+    if (selectedBucket) closeActivityEvidence(controller, selectedBucket.start);
     else closePersonEvidence(controller, selectedPerson?.id);
   };
   const shell = { controller, state, view };
@@ -49,9 +51,9 @@ export function BoardView({ controller }: { controller: BoardController }) {
             <div className={`workspace-layout${hasDetails ? " has-details" : ""}`}>
               <section
                 className="view-content"
-                aria-label={activity ? "Activity overview" : "People view"}
+                aria-label={activityView ? "Activity overview" : "People view"}
               >
-                {activity ? (
+                {activityView ? (
                   <>
                     <ActivitySummary {...shell} board={board} />
                     <ActivityChart

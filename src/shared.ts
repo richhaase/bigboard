@@ -270,7 +270,7 @@ export interface SelectionContext {
   recordIds: string[];
   recordIdsTruncated?: boolean;
   view?: BoardViewMode;
-  metric?: "commits" | "lines";
+  metric?: BoardMetric;
   personId?: string | null;
   unsaved?: boolean;
   summary?: {
