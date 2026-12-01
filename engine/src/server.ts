@@ -32,9 +32,9 @@ export function createBigboardServer(html: string, store: BoardStore): McpServer
     { description: "Activity and People views for configured repositories", icons, _meta: resourceMeta },
     async () => ({ contents: [{ uri: BOARD_RESOURCE_URI, mimeType: RESOURCE_MIME_TYPE, text: panelHtml(html, store), _meta: resourceMeta }] }));
   registerAppTool(server, "open_board", {
-    title: "Open BigBoard", description: `Open Activity or People for configured repositories. Omit board_id for an independent board or provide its exact ID to reopen it. When nothing has been collected or the collection is over ${AUTO_REFRESH_HOURS} hours old, opening starts a background collection from local clones; read_board shows its progress.`,
+    title: "Open BigBoard", description: `Open Activity or People for configured repositories. Omit board_id for an independent board or provide its exact ID to reopen it. When a clone's tracking branch or fetch time has changed since the last collection, opening first collects the changed clones, which can take up to 45 seconds, so the board opens current. When nothing has been collected or the collection is over ${AUTO_REFRESH_HOURS} hours old, opening starts a background collection from local clones; read_board shows its progress.`,
     inputSchema: { board_id: boardId.optional(), view: z.enum(["activity", "people"]).optional() }, annotations: { ...annotations, readOnlyHint: false }, _meta: { ui: { resourceUri: BOARD_RESOURCE_URI, visibility: ["model", "app"] } },
-  }, ({ board_id,view }) => result(async () => { store.refreshIfStale(); return { ...await store.open(board_id), initialView: view ?? "activity" }; }, boardText));
+  }, ({ board_id,view }) => result(async () => { await store.bringUpToDate(); return { ...await store.open(board_id), initialView: view ?? "activity" }; }, boardText));
   server.registerTool("read_board", {
     title: "Read BigBoard", description: "Read the board snapshot and Git collection progress. Pass known_snapshot_id while polling to receive only the current progress when the snapshot matches.",
     inputSchema: { board_id: boardId, known_snapshot_id: z.string().optional() }, annotations, _meta: { ui: { visibility: ["model", "app"] } },

@@ -110,7 +110,10 @@ the board. Embedded history includes commit subjects, authors, emails, and line
 counts. It omits local clone paths and file lists. Above 4 MiB it keeps the most
 recent 90, 60, 28, or 14 days that fit. The panel still makes no network requests.
 
-Opening a board starts a collection in the background when nothing has been
+Opening a board first checks each clone's tracking branch and fetch time
+against the last collection. When any changed, it collects the changed clones
+before the board opens, waiting up to 45 seconds, so the board opens current.
+Opening also starts a collection in the background when nothing has been
 collected or the collection is more than six hours old. Set
 `BIGBOARD_AUTO_REFRESH=0` in the server's environment to keep refreshes manual.
 Use **Refresh sources** or `refresh_sources` to collect up to 180 days of Git

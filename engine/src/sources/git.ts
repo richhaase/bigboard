@@ -201,6 +201,15 @@ function parseNumstat(output: string): Map<string, FileChange[]> {
   return result;
 }
 
+export async function probeRepository(repository: ConfiguredRepository, signal?: AbortSignal): Promise<{ revision: string | null; fetchedAt: string | null }> {
+  try {
+    const common = await gitDirectory(repository.path, signal);
+    const fetchedAt = await stat(join(common, "FETCH_HEAD")).then((value) => value.mtime.toISOString(), () => null);
+    const revision = (await runGit([`--git-dir=${common}`, "-c", "core.bare=true", "rev-parse", "--verify", "--quiet", "--end-of-options", `refs/remotes/${repository.remote}/${repository.defaultBranch}^{commit}`], signal).catch(() => "")).trim();
+    return { revision: OID.test(revision) ? revision : null, fetchedAt };
+  } catch { return { revision: null, fetchedAt: null }; }
+}
+
 export async function collectGitHistory(repository: ConfiguredRepository, options: { since: string; until: string; signal?: AbortSignal }): Promise<GitCollectionResult> {
   const result: GitCollectionResult = { repository, revision: null, ref: `refs/remotes/${repository.remote}/${repository.defaultBranch}`, shallow: false, partial: false, complete: false, linesComplete: false, records: [], error: null, fetchedAt: null };
   const notes: string[] = [];

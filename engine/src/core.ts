@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { collectGitHistory, describeRepository, discoverRepositories, importNativeSources } from "./sources/git";
+import { collectGitHistory, describeRepository, discoverRepositories, importNativeSources, probeRepository } from "./sources/git";
 import { projectAreas, projectCoverage, projectDigest, projectEvidence, projectPeople, projectSnapshot, snapshotIdFor, validateQuery } from "./projection";
 import { BoardError, describeError } from "./errors";
 export { BoardError } from "./errors";
@@ -25,7 +25,9 @@ interface Dependencies {
   importNativeSources?: typeof importNativeSources;
   discoverRepositories?: typeof discoverRepositories;
   collectGitHistory?: typeof collectGitHistory;
+  probeRepository?: typeof probeRepository;
 }
+type Probes = Map<string, Awaited<ReturnType<typeof probeRepository>>>;
 type ProgressListener = (progress: RefreshProgress) => void;
 interface RefreshRun { revision: number; listeners: Set<ProgressListener>; result: Promise<RefreshResult> }
 export interface RefreshResult { joined?: true; collectionId: string; collectedAt: string; configurationRevision: number; repositoryCount: number; complete: boolean; note: string }
@@ -41,7 +43,7 @@ export class BoardStore {
   private deps: Required<Dependencies>;
 
   constructor(public readonly directory = stateDirectory(), dependencies: Dependencies = {}) {
-    this.deps = { now: () => new Date(), describeRepository, importNativeSources, discoverRepositories, collectGitHistory, ...dependencies };
+    this.deps = { now: () => new Date(), describeRepository, importNativeSources, discoverRepositories, collectGitHistory, probeRepository, ...dependencies };
   }
   private db(): DatabaseSync {
     if (!this.database) {
@@ -129,7 +131,7 @@ export class BoardStore {
     } catch (error) { this.db().exec("ROLLBACK"); throw error; }
     return configuration;
   }
-  async refresh(signal?: AbortSignal, onProgress?: ProgressListener): Promise<RefreshResult> {
+  async refresh(signal?: AbortSignal, onProgress?: ProgressListener, probes?: Probes): Promise<RefreshResult> {
     const active = this.run;
     if (active && active.revision === this.sources().revision) {
       if (onProgress) active.listeners.add(onProgress);
@@ -137,12 +139,12 @@ export class BoardStore {
       finally { if (onProgress) active.listeners.delete(onProgress); }
     }
     const run: RefreshRun = { revision: this.sources().revision, listeners: new Set(onProgress ? [onProgress] : []), result: Promise.resolve(null as never) };
-    run.result = this.collect(run, signal);
+    run.result = this.collect(run, signal, probes);
     this.run = run;
     try { return await run.result; }
     finally { if (this.run === run) this.run = null; }
   }
-  private async collect(run: RefreshRun, signal?: AbortSignal): Promise<RefreshResult> {
+  private async collect(run: RefreshRun, signal?: AbortSignal, probes?: Probes): Promise<RefreshResult> {
     const configuration = this.sources();
     if (!configuration.repositories.length) throw new BoardError("sources_required", "Configure repository paths or import the native BigBoard selection before refreshing.");
     const until = this.deps.now().toISOString();
@@ -189,7 +191,17 @@ export class BoardStore {
     notifyProgress();
     try {
       const git: GitCollectionResult[] = [];
-      const queue = [...configuration.repositories];
+      const queue: ConfiguredRepository[] = [];
+      const prior = probes ? this.workspace().collection : null;
+      for (const repo of configuration.repositories) {
+        const collected = prior?.configRevision === configuration.revision ? prior.git.find(value => value.repository.id === repo.id) : undefined;
+        const probe = probes?.get(repo.id);
+        if (collected && probe && probe.revision !== null && probe.revision === collected.revision && (collected.complete || collected.shallow || collected.partial)) {
+          git.push({ ...collected, fetchedAt: probe.fetchedAt, records: collected.records.filter(record => record.timestamp >= since) });
+          progress.git.completedRepositories += 1;
+        } else queue.push(repo);
+      }
+      if (progress.git.completedRepositories) publishProgress();
       await Promise.all(Array.from({ length: Math.min(4, queue.length) }, async () => {
         for (let repo = queue.shift(); repo; repo = queue.shift()) {
           boundedSignal.throwIfAborted();
@@ -349,6 +361,28 @@ export class BoardStore {
       areas: (): AreasResult => projectAreas(board, workspace, board.snapshotId),
       evidence: (bucketStart?: string, cursor?: string, personId?: string): EvidenceResult => projectEvidence(board, workspace, board.snapshotId, bucketStart, cursor, personId),
     };
+  }
+  async bringUpToDate(waitMilliseconds = 45_000): Promise<boolean> {
+    if (process.env.BIGBOARD_AUTO_REFRESH === "0") return false;
+    const { configuration, collection, refresh } = this.workspace();
+    if (!configuration.repositories.length) return false;
+    if (!collection || collection.configRevision !== configuration.revision) { this.refreshIfStale(); return false; }
+    if (refresh?.finishedAt && refresh.status !== "complete" && this.deps.now().getTime() - Date.parse(refresh.finishedAt) < 600_000) return false;
+    let probes: Probes | undefined;
+    if (!this.run && refresh?.status !== "running") {
+      const signal = AbortSignal.timeout(15_000);
+      probes = new Map(await Promise.all(configuration.repositories.map(async repo => [repo.id, await this.deps.probeRepository(repo, signal)] as const)));
+      const moved = configuration.repositories.some(repo => {
+        const collected = collection.git.find(value => value.repository.id === repo.id);
+        const probe = probes!.get(repo.id)!;
+        return !collected || collected.revision !== probe.revision || (collected.fetchedAt ?? null) !== probe.fetchedAt;
+      });
+      if (!moved) { this.refreshIfStale(); return false; }
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const waited = new Promise<boolean>(resolve => { timer = setTimeout(() => resolve(false), waitMilliseconds); });
+    try { return await Promise.race([this.refresh(undefined, undefined, probes).then(() => true, () => false), waited]); }
+    finally { clearTimeout(timer); }
   }
   refreshIfStale(): boolean {
     if (this.run || process.env.BIGBOARD_AUTO_REFRESH === "0") return false;

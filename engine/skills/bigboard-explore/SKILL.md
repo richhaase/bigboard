@@ -36,9 +36,12 @@ does not switch tabs. Keep the existing panel for follow-up questions.
 
 ## Activity and People
 
-Use `list_sources` for shared clone selection. `open_board` starts a
-background collection when nothing is collected or the collection is over six
-hours old; `read_board` shows its progress. Call `refresh_sources` when fresh
+Use `list_sources` for shared clone selection. `open_board` checks whether any
+clone's tracking branch or fetch time changed since the last collection and,
+if so, collects the changed clones before it returns, so a board opens
+current without a separate refresh. That can take up to 45 seconds. It starts
+a background collection when nothing is collected or the collection is over
+six hours old; `read_board` shows its progress. Call `refresh_sources` when fresh
 history is requested, allowing up to 150 seconds. It joins a collection already
 running for the current sources and returns `joined: true`. It
 reads existing remote-tracking default branches without fetching or modifying

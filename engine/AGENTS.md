@@ -55,9 +55,10 @@ checklist; its installation section still describes the plugin.
 - Preserve cancellation, contributor identity rules, honest
   stale or partial coverage, and snapshot-bound evidence paging. Update affected
   projections and tests when changing data models.
-- Source refreshes are manual, except that `open_board` starts a background
-  collection when nothing is collected or the collection is over
-  `AUTO_REFRESH_HOURS` old. `BIGBOARD_AUTO_REFRESH=0` turns that off. Collection
+- Source refreshes are manual, except that `open_board` collects the clones
+  whose tracking branch or fetch time changed since the last collection
+  before it returns, and starts a background collection when nothing is
+  collected or the collection is over `AUTO_REFRESH_HOURS` old. `BIGBOARD_AUTO_REFRESH=0` turns that off. Collection
   still only reads local clones. Bind selected intervals and people to the
   board's current snapshot when querying evidence.
 - Chart fills for added and removed lines use the `--added` and `--removed`

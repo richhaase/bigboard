@@ -27,7 +27,9 @@ function commit(repository: string, index: number, timestamp: string): ActivityR
 }
 function fixtures() {
   let records = repos.flatMap((repo, repoIndex) => Array.from({ length: 28 }, (_, day) => commit(repo.id, repoIndex * 100 + day, new Date(NOW.getTime() - (day + 0.5) * DAY).toISOString())));
-  const calls = { describe: 0, native: 0, git: 0 };
+  const calls = { describe: 0, native: 0, git: 0, probe: 0 };
+  const tips = new Map<string, { revision: string | null; fetchedAt: string | null }>();
+  const tip = (id: string) => tips.get(id) ?? { revision: "a".repeat(40), fetchedAt: null };
   let beforeGit: (() => Promise<void>) | undefined;
   const dependencies = {
     now: () => NOW,
@@ -38,11 +40,13 @@ function fixtures() {
       assert.equal(Date.parse(options.until) - Date.parse(options.since), 180 * DAY);
       await beforeGit?.();
       const selected = records.filter(record => record.repository === repository.id);
-      return { repository, revision: "a".repeat(40), ref: `refs/remotes/origin/${repository.defaultBranch}`, shallow: false, partial: false, complete: true, linesComplete: selected.every(record => record.additions !== null && record.deletions !== null), records: selected, error: null };
+      return { repository, revision: tip(repository.id).revision, fetchedAt: tip(repository.id).fetchedAt, ref: `refs/remotes/origin/${repository.defaultBranch}`, shallow: false, partial: false, complete: true, linesComplete: selected.every(record => record.additions !== null && record.deletions !== null), records: selected, error: null };
     },
+    probeRepository: async (repository: ConfiguredRepository) => { calls.probe += 1; return tip(repository.id); },
   };
   return {
     dependencies, calls,
+    setTip: (id: string, revision: string | null, fetchedAt: string | null = null) => { tips.set(id, { revision, fetchedAt }); },
     setRecords: (value: ActivityRecord[]) => { records = value; },
     delayGit: (value: () => Promise<void>) => { beforeGit = value; },
   };
@@ -784,4 +788,79 @@ test("a store another process is writing is reported as busy instead of as a sou
   writer.exec("ROLLBACK");
   assert.equal(store.sources().revision, 1);
   assert.equal((await store.refresh()).complete, true);
+});
+
+test("opening brings the collection up to date by collecting only clones whose tracking branch moved", async t => {
+  const { store, data, open } = await installation(t);
+  await store.configure(undefined, true, 0);
+  assert.equal(await store.bringUpToDate(), false);
+  assert.equal(data.calls.probe, 0);
+  const first = await store.refresh();
+  const board = await store.open();
+  assert.equal(await store.bringUpToDate(), false);
+  assert.deepEqual([data.calls.probe, data.calls.git], [2, 2]);
+  assert.equal((await store.read(board.boardId)).snapshotId, board.snapshotId);
+
+  const added = commit("example/widget", 900, new Date(NOW.getTime() - DAY / 4).toISOString());
+  const kept = Array.from({ length: 28 }, (_, day) => commit("example/other", 100 + day, new Date(NOW.getTime() - (day + 0.5) * DAY).toISOString()));
+  data.setRecords([...kept, added, commit("example/other", 901, new Date(NOW.getTime() - DAY / 4).toISOString())]);
+  data.setTip("example/widget", "b".repeat(40), "2026-11-17T11:00:00.000Z");
+  assert.equal(await open().bringUpToDate(), true);
+  assert.equal(data.calls.git, 3);
+  const current = await store.read(board.boardId);
+  assert.notEqual(current.snapshotId, board.snapshotId);
+  assert.notEqual(current.collectedAt, null);
+  const coverage = new Map(current.coverage.repositories.map(repo => [repo.repository, repo]));
+  assert.deepEqual([coverage.get("example/widget")?.revision, coverage.get("example/widget")?.fetchedAt], ["b".repeat(40), "2026-11-17T11:00:00.000Z"]);
+  assert.equal(coverage.get("example/other")?.revision, "a".repeat(40));
+  const totals = new Map((current.repositories ?? []).map(repo => [repo.repository, repo.commits]));
+  assert.deepEqual([totals.get("example/widget"), totals.get("example/other")], [1, 7]);
+  assert.equal(current.refresh?.status, "complete");
+  assert.deepEqual(current.refresh?.git, { completedRepositories: 2, totalRepositories: 2 });
+  assert.equal(await store.bringUpToDate(), false);
+  assert.equal(data.calls.git, 3);
+
+  data.setTip("example/other", "a".repeat(40), "2026-11-17T11:30:00.000Z");
+  assert.equal(await store.bringUpToDate(), true);
+  assert.equal(data.calls.git, 3);
+  const fetched = await store.read(board.boardId);
+  assert.equal(fetched.coverage.repositories.find(repo => repo.repository === "example/other")?.fetchedAt, "2026-11-17T11:30:00.000Z");
+  assert.equal(fetched.totals.commits, current.totals.commits);
+
+  const full = await store.refresh();
+  assert.notEqual(full.collectionId, first.collectionId);
+  assert.equal(data.calls.git, 5);
+  assert.equal((await store.read(board.boardId)).totals.commits, 9);
+});
+
+test("opening does not wait when refreshes are manual, a refresh just failed, or the wait runs out", async t => {
+  const { store, data } = await installation(t);
+  await store.configure(undefined, true, 0);
+  await store.refresh();
+  data.setTip("example/widget", "b".repeat(40));
+  const previous = process.env.BIGBOARD_AUTO_REFRESH;
+  process.env.BIGBOARD_AUTO_REFRESH = "0";
+  try { assert.equal(await store.bringUpToDate(), false); }
+  finally { if (previous === undefined) delete process.env.BIGBOARD_AUTO_REFRESH; else process.env.BIGBOARD_AUTO_REFRESH = previous; }
+  assert.equal(data.calls.probe, 0);
+  if (previous === "0") return;
+  const entered = deferred(), gate = deferred();
+  data.delayGit(async () => { entered.resolve(); await gate.promise; });
+  assert.equal(await store.bringUpToDate(20), false);
+  await entered.promise;
+  const board = await store.open();
+  assert.equal(board.refresh?.status, "running");
+  gate.resolve();
+  for (let attempt = 0; attempt < 200 && (await store.read(board.boardId)).refresh?.status === "running"; attempt += 1) await new Promise(resolve => setTimeout(resolve, 5));
+  assert.equal((await store.read(board.boardId)).refresh?.status, "complete");
+  assert.equal(data.calls.git, 3);
+
+  data.setTip("example/other", "c".repeat(40));
+  const abort = new AbortController();
+  const stopped = deferred();
+  data.delayGit(async () => { abort.abort(); stopped.resolve(); });
+  await assert.rejects(store.refresh(abort.signal), code("refresh_cancelled"));
+  const probes = data.calls.probe;
+  assert.equal(await store.bringUpToDate(), false);
+  assert.equal(data.calls.probe, probes);
 });
