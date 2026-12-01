@@ -54,6 +54,10 @@ and the tool descriptions against the code when behaviour changes.
   rules), and `src/sources/git.ts` (every Git command).
 - `src/projection.ts` and `src/calendar.ts` turn collected history into
   boards and are shared with the panel in `src/ui`.
+- In `src/ui`, `controller.ts` owns all panel state, `view-model.ts` derives
+  what the screen needs from it, `format.ts` holds pure text helpers, and
+  `components/` holds one file per screen region. `BoardView.tsx` only
+  composes them.
 - Stored JSON is parsed through `src/store/schemas.ts`. An unreadable row
   raises a named error that says how to recover; never cast a stored value.
 
