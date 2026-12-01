@@ -1,14 +1,14 @@
 ---
-name: explore
+name: bigboard-explore
 description: Open BigBoard Activity and People, summarize what happened in a period from the local Git history of BigBoard's configured clones, compare repository activity, and inspect the commits behind a selected interval or contributor.
 ---
 
 # BigBoard exploration
 
-Invoke `bigboard:explore`, or ask naturally to open or discuss BigBoard.
+Invoke `bigboard-explore`, or ask naturally to open or discuss BigBoard.
 Use the `bigboard` MCP server's tools, named below, to inspect activity in the
 configured repositories.
-For settings changes, use [`bigboard:configure`](../configure/SKILL.md).
+For settings changes, use [`bigboard-configure`](../bigboard-configure/SKILL.md).
 
 ## Summarize without a board
 

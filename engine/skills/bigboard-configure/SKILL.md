@@ -1,11 +1,11 @@
 ---
-name: configure
+name: bigboard-configure
 description: Inspect and update BigBoard settings, including finding local clones, adding or removing shared repository sources, importing native selections, and per-board date, repository, and comparison controls.
 ---
 
 # BigBoard configuration
 
-Invoke `bigboard:configure`, or ask naturally to change BigBoard settings.
+Invoke `bigboard-configure`, or ask naturally to change BigBoard settings.
 Inspect current state, apply the requested change when its choices are clear,
 and keep unrelated settings intact. For a general request, explain the current
 settings and clarify the desired change. Skip saves that would change nothing.

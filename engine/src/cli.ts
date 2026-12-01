@@ -2,8 +2,9 @@ import { parseArgs } from "node:util";
 import { BoardStore } from "./core";
 import { describeError } from "./errors";
 import { digestText, peopleListText, refreshText, sourcesText } from "./format";
+import { doctor, doctorText, install, installText } from "./install";
 
-export const COMMANDS = ["summary", "people", "sources", "refresh"] as const;
+export const COMMANDS = ["summary", "people", "sources", "refresh", "install", "doctor"] as const;
 type Command = typeof COMMANDS[number];
 
 class UsageError extends Error {}
@@ -39,6 +40,15 @@ async function execute(command: Command, args: string[], store: BoardStore): Pro
   if (command === "sources") {
     const sources = store.sources();
     return { value: sources, text: sourcesText(sources, store.view({ days: 7, repository: "all", compare: false }).board) };
+  }
+  if (command === "install") {
+    const report = await install();
+    if (!report.ok) process.exitCode = 1;
+    return { value: report, text: installText(report) };
+  }
+  if (command === "doctor") {
+    const report = await doctor();
+    return { value: report, text: doctorText(report) };
   }
   const stop = new AbortController();
   const interrupt = () => stop.abort();

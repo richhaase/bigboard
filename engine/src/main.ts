@@ -12,6 +12,10 @@ Commands:
   sources    Configured clones and when each last recorded a fetch. --json
   refresh    Collect Git history from the configured clones now. --json
   mcp        Run the BigBoard MCP server over stdio.
+  install    Link BigBoard's skills into each harness and register the MCP
+             server with each one. Safe to run again. --json
+  doctor     Report the version, the store's schema version, where skills are
+             linked, and which harnesses have the server registered. --json
 
 Options:
   --version  Print the version.

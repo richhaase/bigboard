@@ -29,7 +29,7 @@ async function installation(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), "bigboard-real-protocol-"));
   const installed = join(root, "installed");
   await cp(fileURLToPath(new URL("../bundle/", import.meta.url)), join(installed, "bundle"), { recursive: true });
-  const mcp = JSON.parse(await readFile(new URL("../mcp.codex.json", import.meta.url), "utf8")).mcpServers.bigboard;
+  const mcp = { args: ["bundle/server.cjs", "mcp"], cwd: "." };
   const bin = join(root, "bin");
   await mkdir(bin);
   const fakeGH = join(bin, "gh");

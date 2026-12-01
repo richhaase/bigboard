@@ -1,29 +1,39 @@
-# BigBoard plugin
+# BigBoard
 
-This directory owns the BigBoard MCP server, web app, and `bigboard:explore` and
-`bigboard:configure` skills. The original native macOS app is archived in
-[richhaase/bigboard](https://github.com/richhaase/bigboard); future development
-lives here.
-See the [plugin guide](README.md) for installation, data semantics, and the
-actual desktop-host interaction checklist.
+This directory owns the `bigboard` program: the terminal commands, the MCP
+server and its panel, and the `bigboard-explore` and `bigboard-configure`
+skills. It was brought over from the BigBoard plugin in
+[toolshed](https://github.com/richhaase/toolshed/tree/main/plugins/bigboard).
+See the [guide](README.md) for data semantics and the desktop-host interaction
+checklist; its installation section still describes the plugin.
 
 ## Development and distribution
 
 - Run Node commands here with `fnm exec` using `.node-version`.
-- Keep `.claude-plugin/plugin.json`, `.codex-plugin/plugin.json`, `package.json`,
-  and the lockfile version in step for each installable update.
+- Keep `package.json` and the lockfile version in step.
 - Rebuild and commit `bundle/server.cjs`, `bundle/board.html`, and bundled
-  third-party licenses. Marketplace installation requires no compiler,
-  dependency download, or install script.
+  third-party licenses. Running the program requires no compiler, dependency
+  download, or install script.
 - Run `fnm exec npm run check` to typecheck, build, and test the bundled stdio
-  server and rendered app. Record actual desktop-host verification separately
-  from protocol and rendered-bridge tests; claim a rendered host outcome only
-  when observed.
-- Keep skills named `bigboard:explore` and `bigboard:configure`; custom skill
-  title overrides would hide the generated namespace labels.
-- Keep the packaged icon wired into supported Codex plugin/skill metadata and
-  embedded in the MCP app and server metadata. See the [desktop icon guide](../../docs/icon-prompts.md#desktop-icon-surfaces)
-  for host limitations; metadata support alone does not prove desktop rendering.
+  server, terminal commands, and rendered app. Record actual desktop-host
+  verification separately from protocol and rendered-bridge tests; claim a
+  rendered host outcome only when observed.
+- `bigboard mcp` is the MCP server. The terminal commands print the matching
+  tool's structured result with `--json`. In the terminal only `refresh`
+  changes collected data; source and board settings stay with the MCP tools.
+- `bigboard install` copies the skills to `$XDG_DATA_HOME/bigboard/skills`,
+  links them into `~/.claude/skills` and `~/.agents/skills`, and registers
+  `bigboard mcp` through `claude mcp add` and `codex mcp add` with an absolute
+  command. It never replaces a skill folder it did not link. Skills call MCP
+  tools and do not shell out to the terminal commands. Test it only against
+  temporary home folders.
+- Keep the skill names `bigboard-explore` and `bigboard-configure`, each equal
+  to its folder name, without custom title overrides.
+- The store records a schema version in SQLite's `user_version`. Raise
+  `SCHEMA_VERSION` whenever the stored shape changes, so older copies stop
+  instead of writing a shape they do not understand.
+- Keep the packaged icon embedded in the MCP app and server metadata.
+  Metadata support alone does not prove desktop rendering.
 
 ## Data and access
 

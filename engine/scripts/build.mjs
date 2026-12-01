@@ -4,13 +4,6 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const packageInfo = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
-for (const directory of [".codex-plugin", ".claude-plugin"]) {
-  const manifest = JSON.parse(await readFile(join(root, directory, "plugin.json"), "utf8"));
-  if (packageInfo.name !== manifest.name || packageInfo.version !== manifest.version) {
-    throw new Error("Both plugin manifests and the package identity/version must match before building.");
-  }
-}
 const outdir = join(root, "bundle");
 await mkdir(outdir, { recursive: true });
 const common = { absWorkingDir: root, bundle: true, minify: true, legalComments: "none", metafile: true, loader: { ".png": "dataurl" } };

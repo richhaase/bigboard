@@ -30,7 +30,7 @@ type ProgressListener = (progress: RefreshProgress) => void;
 interface RefreshRun { revision: number; listeners: Set<ProgressListener>; result: Promise<RefreshResult> }
 export interface RefreshResult { joined?: true; collectionId: string; collectedAt: string; configurationRevision: number; repositoryCount: number; complete: boolean; note: string }
 
-function stateDirectory(): string {
+export function stateDirectory(): string {
   const configuredBase = process.env.XDG_STATE_HOME;
   const base = configuredBase && isAbsolute(configuredBase) ? configuredBase : join(homedir(), ".local", "state");
   return process.env.BIGBOARD_STATE_DIR || join(base, "bigboard-mcp-app");
