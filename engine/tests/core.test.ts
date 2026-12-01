@@ -673,3 +673,29 @@ test("a refresh after a source change starts fresh instead of joining a doomed o
   assert.equal(board.refresh?.status, "complete");
   assert.notEqual(board.collectedAt, null);
 });
+
+test("an unsaved view gives the same people, areas and evidence as a saved board without saving one", async t => {
+  const { directory, store } = await installation(t);
+  await store.configure(repos.map(repo => repo.path), false, 0);
+  await store.refresh();
+  const opened = await store.open();
+  const saved = await store.update(opened.boardId, opened.revision, { days: 14, repository: "example/widget", compare: true });
+  const database = new DatabaseSync(join(directory, "boards.sqlite"), { readOnly: true });
+  t.after(() => database.close());
+  const boards = () => Number(database.prepare("SELECT count(*) AS total FROM boards").get()!.total);
+  const before = boards();
+  const view = store.view({ days: 14, repository: "example/widget", compare: true });
+  const same = <T extends { boardId: string; revision: number; snapshotId: string }>(actual: T, expected: T) =>
+    assert.deepEqual({ ...actual, boardId: "", revision: 0, snapshotId: "" }, { ...expected, boardId: "", revision: 0, snapshotId: "" });
+  assert.deepEqual(view.board.totals, saved.totals);
+  assert.deepEqual(view.board.scope, saved.scope);
+  same(view.people("lines"), await store.people(saved.boardId, saved.snapshotId, undefined, "lines"));
+  same(view.areas(), await store.areas(saved.boardId, saved.snapshotId));
+  const evidence = view.evidence(), expected = await store.evidence(saved.boardId, saved.snapshotId);
+  assert.deepEqual(evidence.records, expected.records);
+  assert.equal(evidence.totalRecords, expected.totalRecords);
+  assert.equal(boards(), before);
+  await assert.rejects(store.read(view.board.boardId), code("board_not_found"));
+  assert.throws(() => store.view({ days: 7, repository: "example/missing", compare: false }), code("repository_not_configured"));
+  assert.throws(() => store.view({ days: 3 as 7, repository: "all", compare: false }), code("invalid_query"));
+});

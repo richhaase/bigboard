@@ -1,21 +1,21 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { BoardStore } from "./core";
-import { createBigboardServer } from "./server";
+import { runMcp } from "./mcp";
+import { APP_VERSION } from "./shared";
 
-const store = new BoardStore();
-const server = createBigboardServer(readFileSync(join(__dirname, "board.html"), "utf8"), store);
+const USAGE = `Usage: bigboard <command>
 
-async function stop(): Promise<void> {
-  await server.close();
-  store.close();
+Commands:
+  mcp        Run the BigBoard MCP server over stdio.
+
+Options:
+  --version  Print the version.
+  --help     Print this help.
+`;
+
+const [command] = process.argv.slice(2);
+if (command === "mcp") runMcp();
+else if (command === "--version" || command === "-V") process.stdout.write(`${APP_VERSION}\n`);
+else if (command === undefined || command === "--help" || command === "-h" || command === "help") process.stdout.write(USAGE);
+else {
+  process.stderr.write(`bigboard: unknown command "${command}".\n\n${USAGE}`);
+  process.exitCode = 2;
 }
-
-process.once("SIGINT", () => { void stop(); });
-process.once("SIGTERM", () => { void stop(); });
-void server.connect(new StdioServerTransport()).catch(() => {
-  process.stderr.write("BigBoard could not start its MCP connection.\n");
-  store.close();
-  process.exitCode = 1;
-});

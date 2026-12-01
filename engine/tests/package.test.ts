@@ -30,8 +30,8 @@ test("the marketplace package exposes consistent bigboard skill identities witho
   const claudeMcp = JSON.parse(await readFile(resolve(pluginRoot, claudeManifest.mcpServers), "utf8"));
   assert.deepEqual(Object.keys(codexMcp.mcpServers), ["bigboard"]);
   assert.deepEqual(Object.keys(claudeMcp.mcpServers), ["bigboard"]);
-  assert.deepEqual(codexMcp.mcpServers.bigboard, { command: "node", args: ["bundle/server.cjs"], cwd: "." });
-  assert.deepEqual(claudeMcp.mcpServers.bigboard, { command: "node", args: ["${CLAUDE_PLUGIN_ROOT}/bundle/server.cjs"] });
+  assert.deepEqual(codexMcp.mcpServers.bigboard, { command: "node", args: ["bundle/server.cjs", "mcp"], cwd: "." });
+  assert.deepEqual(claudeMcp.mcpServers.bigboard, { command: "node", args: ["${CLAUDE_PLUGIN_ROOT}/bundle/server.cjs", "mcp"] });
   assert.equal(catalog.name, "toolshed");
   assert.equal(claudeCatalog.name, catalog.name);
   const entries = catalog.plugins.filter((entry: { name: string }) => entry.name === manifest.name);

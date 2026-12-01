@@ -3,7 +3,8 @@
     "bigboard": {
       "command": "node",
       "args": [
-        "bundle/server.cjs"
+        "bundle/server.cjs",
+        "mcp"
       ],
       "cwd": "."
     }

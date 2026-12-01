@@ -4,69 +4,12 @@ import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from "@model
 import { z } from "zod";
 import { BoardError, BoardStore } from "./core";
 import { embedPanelData } from "./panel-data";
-import { APP_VERSION, AUTO_REFRESH_HOURS, BOARD_RESOURCE_URI, COLLECTION_DAYS, PERIOD_DAYS, type ActivityDigest, type BoardSnapshot, type EvidenceResult, type PeopleResult } from "./shared";
+import { boardText, digestText, evidenceText, peopleText } from "./format";
+import { APP_VERSION, AUTO_REFRESH_HOURS, BOARD_RESOURCE_URI, COLLECTION_DAYS, PERIOD_DAYS } from "./shared";
 import { BIGBOARD_ICON_DATA_URL } from "./branding";
 
 const boardId = z.string().uuid();
 const annotations = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
-function boardText(board: BoardSnapshot): string {
-  return `BigBoard ${board.boardId}, revision ${board.revision}, snapshot ${board.snapshotId}. ${board.query.repository}, ` +
-    `[${board.scope.since}, ${board.scope.until}) UTC. ${board.totals.commits} recorded non-merge commits. ` +
-    `${board.totals.unknownLineCommits} commits have unknown line counts. ${board.initialView ? `Opening ${board.initialView}. ` : ""}${board.coverage.note}` +
-    (board.refresh ? ` ${board.refresh.message} Git repositories checked ${board.refresh.git.completedRepositories}/${board.refresh.git.totalRepositories}.` : "");
-}
-function evidenceText(evidence: EvidenceResult): string {
-  return `Commit evidence for board ${evidence.boardId}, snapshot ${evidence.snapshotId}. ` +
-    (evidence.selectedPersonId ? `Selected contributor ${evidence.selectedPersonId}. ` : "") +
-    (evidence.bucketStart ? `Selected interval starting ${evidence.bucketStart}. ` : "Whole board period. ") +
-    `${evidence.records.length}/${evidence.totalRecords} commit records on this page. ` +
-    `${evidence.coverage.note}\n${JSON.stringify({ records: evidence.records, nextCursor: evidence.nextCursor })}`;
-}
-function peopleText(people: PeopleResult): string {
-  return `Contributors for board ${people.boardId}, snapshot ${people.snapshotId}. Contributors are grouped by mailmapped author email. ` +
-    `${people.people.length}/${people.totalPeople} people on this page. ${people.coverage.note}\n${JSON.stringify({ people: people.people, nextCursor: people.nextCursor })}`;
-}
-function change(current: number, previous: number | null | undefined): string {
-  if (previous === null || previous === undefined) return "";
-  const difference = current - previous;
-  return ` (${difference > 0 ? "+" : ""}${difference} vs ${previous} in the previous period)`;
-}
-export function digestText(digest: ActivityDigest): string {
-  const { totals } = digest;
-  const lines = [
-    `BigBoard digest: ${digest.query.repository === "all" ? "all configured repositories" : digest.query.repository}, last ${digest.query.days} day${digest.query.days === 1 ? "" : "s"}, [${digest.scope.since}, ${digest.scope.until}) UTC.`,
-    digest.collectedAt ? `Collected ${digest.collectedAt}. ${digest.coverage.note}` : digest.coverage.note,
-    `Totals: ${totals.commits} non-merge commits${change(totals.commits, totals.previousCommits)}, +${totals.additions}/-${totals.deletions} lines${totals.unknownLineCommits ? ` (${totals.unknownLineCommits} commits have unknown line counts)` : ""}, ${digest.contributors.total} contributors${digest.contributors.new === null ? "" : `, ${digest.contributors.new} new in this period`}, ${digest.repositories.length + digest.otherRepositories} active repositories.`,
-  ];
-  if (digest.query.compare && totals.previousCommits === null && digest.collectedAt) lines.push("The previous period is not fully collected, so no comparison is given.");
-  const stale = digest.coverage.repositories.filter(repo => repo.fetchedAt).sort((a, b) => a.fetchedAt!.localeCompare(b.fetchedAt!))[0];
-  if (stale) lines.push(`Oldest recorded fetch: ${stale.repository} at ${stale.fetchedAt}. BigBoard reads local tracking refs and never fetches.`);
-  if (digest.highlights.length) {
-    lines.push("", "Highlights:");
-    for (const item of digest.highlights) lines.push(`- ${item.kind === "repository-change" ? `${item.repository} moved most` : `${item.kind === "peak" ? "Busiest" : "Largest change in"} ${digest.interval} starting ${item.bucketStart}`}: ${item.commits} commits${change(item.commits, item.previousCommits)}`);
-  }
-  if (digest.repositories.length) {
-    lines.push("", "Repositories:");
-    for (const repo of digest.repositories) {
-      lines.push(`- ${repo.repository}: ${repo.commits} commits${change(repo.commits, repo.previousCommits)}, +${repo.additions ?? 0}/-${repo.deletions ?? 0}, ${repo.people ?? 0} contributors`);
-      for (const commit of repo.recent) lines.push(`  - ${commit.timestamp.slice(0, 10)} ${commit.sha} ${commit.contributor}: ${commit.subject}`);
-    }
-    if (digest.otherRepositories) lines.push(`- and ${digest.otherRepositories} more repositories`);
-  }
-  if (digest.people.length) {
-    lines.push("", "People:");
-    for (const person of digest.people) {
-      lines.push(`- ${person.name} <${person.identity}>${person.newInPeriod ? " (new)" : ""}: ${person.commits} commits${change(person.commits, person.previousCommits)}, +${person.additions}/-${person.deletions}, in ${person.repositories.join(", ")}`);
-      for (const subject of person.recent) lines.push(`  - ${subject}`);
-    }
-    if (digest.otherPeople) lines.push(`- and ${digest.otherPeople} more contributors`);
-  }
-  if (digest.areas.length) {
-    lines.push("", "Most-changed areas (from up to 25 paths per commit):");
-    for (const area of digest.areas) lines.push(`- ${area.repository} ${area.area}: ${area.commits} commits, +${area.additions}/-${area.deletions}`);
-  }
-  return lines.join("\n");
-}
 async function result<T extends object>(operation: () => Promise<T>, format: (value: T) => string = JSON.stringify): Promise<CallToolResult> {
   try {
     const value = await operation();

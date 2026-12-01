@@ -14,6 +14,7 @@ export type { EvidenceResult } from "./shared";
 const DAY = 86_400_000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const DEFAULT_QUERY: BoardQuery = { days: 7, repository: "all", compare: false };
+const UNSAVED_BOARD_ID = "00000000-0000-0000-0000-000000000000";
 
 interface SavedBoard { version: 2; boardId: string; revision: number; updatedAt: string; query: BoardQuery }
 interface Dependencies {
@@ -283,6 +284,18 @@ export class BoardStore {
       db.exec("ROLLBACK");
       throw error;
     }
+  }
+  view(query: BoardQuery) {
+    const workspace = this.workspace();
+    const validated = validateQuery(query);
+    if (validated.repository !== "all" && !workspace.configuration.repositories.some(repo => repo.id === validated.repository)) throw new BoardError("repository_not_configured", "Choose a repository returned by list_sources.");
+    const board = projectSnapshot({ boardId: UNSAVED_BOARD_ID, revision: 1, updatedAt: this.deps.now().toISOString(), query: validated }, workspace);
+    return {
+      board,
+      people: (sort?: BoardMetric, cursor?: string): PeopleResult => projectPeople(board, workspace, board.snapshotId, cursor, sort),
+      areas: (): AreasResult => projectAreas(board, workspace, board.snapshotId),
+      evidence: (bucketStart?: string, cursor?: string, personId?: string): EvidenceResult => projectEvidence(board, workspace, board.snapshotId, bucketStart, cursor, personId),
+    };
   }
   refreshIfStale(): boolean {
     if (this.run || process.env.BIGBOARD_AUTO_REFRESH === "0") return false;
