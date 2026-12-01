@@ -99,17 +99,48 @@ export interface Column {
   shrink?: boolean;
 }
 
-export function table(rows: string[][], columns: Column[], screen: Screen, indent = 2): string[] {
+export interface TableHead {
+  title: string;
+  labels: string[];
+}
+
+export function table(
+  rows: string[][],
+  columns: Column[],
+  screen: Screen,
+  indent = 2,
+  head?: TableHead,
+): string[] {
   if (!rows.length) return [];
   const gap = 2;
   const widths = columns.map((_, index) =>
-    Math.max(0, ...rows.map(row => visibleLength(row[index] ?? ""))),
+    Math.max(
+      visibleLength(head?.labels[index] ?? ""),
+      ...rows.map(row => visibleLength(row[index] ?? "")),
+    ),
   );
+  const labelled = head ? head.labels.findIndex(label => label) : -1;
+  const before = (index: number) =>
+    indent + widths.slice(0, index).reduce((sum, width) => sum + width + gap, 0);
+  if (head && labelled > 0)
+    widths[labelled - 1] += Math.max(0, visibleLength(head.title) + gap - before(labelled));
   const available = screen.width - indent - gap * (columns.length - 1);
   const overflow = widths.reduce((sum, width) => sum + width, 0) - available;
   const flexible = columns.findIndex(column => column.shrink);
   if (overflow > 0 && flexible >= 0) widths[flexible] = Math.max(8, widths[flexible] - overflow);
-  return rows.map(row =>
+  const top: string[] = [];
+  if (head && labelled >= 0) {
+    const labels = head.labels
+      .slice(labelled)
+      .map((label, offset) =>
+        pad(label, widths[labelled + offset], columns[labelled + offset].align),
+      )
+      .join(" ".repeat(gap))
+      .trimEnd();
+    const start = Math.max(before(labelled), visibleLength(head.title) + gap);
+    top.push(`${paint(screen, pad(head.title, start), "bold")}${paint(screen, labels, "dim")}`);
+  }
+  const body = rows.map(row =>
     (
       " ".repeat(indent) +
       row
@@ -123,4 +154,5 @@ export function table(rows: string[][], columns: Column[], screen: Screen, inden
         .join(" ".repeat(gap))
     ).trimEnd(),
   );
+  return [...top, ...body];
 }
