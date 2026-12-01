@@ -26,8 +26,13 @@ import {
 } from "./style";
 
 const BAR_WIDTH = 16;
-const NARROWEST_BAR = 6;
+const NARROWEST_BAR = 3;
 const MOST_ROWS_AS_BARS = 14;
+
+const REPOSITORY_LABELS = ["", "", "commits", "change", "lines", "contributors"];
+const PEOPLE_LABELS = ["", "", "commits", "change", "lines"];
+const AREA_LABELS = ["", "", "commits", "lines"];
+const CONTRIBUTOR_LABELS = ["", "", "", "commits", "change", "lines", "repos"];
 
 type Scope = BoardSnapshot["scope"];
 type Coverage = BoardSnapshot["coverage"];
@@ -108,12 +113,15 @@ function drawBars(
   rows: string[][],
   column: number,
   values: number[],
+  labels: string[],
   indent = 2,
 ): string[][] {
   const maximum = Math.max(0, ...values);
   const columns = rows[0]?.length ?? 0;
   const used = Array.from({ length: columns }, (_, index) =>
-    index === column ? 0 : Math.max(0, ...rows.map(row => visibleLength(row[index]))),
+    index === column
+      ? 0
+      : Math.max(visibleLength(labels[index] ?? ""), ...rows.map(row => visibleLength(row[index]))),
   ).reduce((sum, width) => sum + width, 2 * (columns - 1));
   const width = Math.max(NARROWEST_BAR, Math.min(BAR_WIDTH, screen.width - indent - used));
   return rows.map((row, position) =>
@@ -264,16 +272,15 @@ export function renderSummary(digest: ActivityDigest, screen: Screen, commits = 
       cells,
       1,
       digest.repositories.map(repo => repo.commits),
+      REPOSITORY_LABELS,
     );
     out.push(
       "",
-      heading(
-        screen,
-        owner ? `Repositories in ${owner}` : "Repositories",
-        "commits · change · lines · contributors",
-      ),
+      ...table(rows, [{ shrink: true }, {}, { align: "right" }, {}, {}, {}], screen, 2, {
+        title: owner ? `Repositories in ${owner}` : "Repositories",
+        labels: REPOSITORY_LABELS,
+      }),
     );
-    out.push(...table(rows, [{ shrink: true }, {}, { align: "right" }, {}, {}, {}], screen));
     if (commits)
       for (const repo of digest.repositories) {
         if (!repo.recent.length) continue;
@@ -315,9 +322,15 @@ export function renderSummary(digest: ActivityDigest, screen: Screen, commits = 
       ]),
       1,
       digest.people.map(person => person.commits),
+      PEOPLE_LABELS,
     );
-    out.push("", heading(screen, "People", "commits · change · lines"));
-    out.push(...table(rows, [{ shrink: true }, {}, { align: "right" }, {}, {}], screen));
+    out.push(
+      "",
+      ...table(rows, [{ shrink: true }, {}, { align: "right" }, {}, {}], screen, 2, {
+        title: "People",
+        labels: PEOPLE_LABELS,
+      }),
+    );
     if (digest.otherPeople)
       out.push(paint(screen, `  and ${plural(digest.otherPeople, "more contributor")}`, "dim"));
   }
@@ -333,9 +346,15 @@ export function renderSummary(digest: ActivityDigest, screen: Screen, commits = 
       ]),
       1,
       digest.areas.map(area => area.commits),
+      AREA_LABELS,
     );
-    out.push("", heading(screen, "Most-changed areas", "commits · lines"));
-    out.push(...table(rows, [{ shrink: true }, {}, { align: "right" }, {}], screen));
+    out.push(
+      "",
+      ...table(rows, [{ shrink: true }, {}, { align: "right" }, {}], screen, 2, {
+        title: "Most-changed areas",
+        labels: AREA_LABELS,
+      }),
+    );
   }
 
   const notes = coverageNotes(screen, digest.coverage, digest.collectedAt);
@@ -371,13 +390,16 @@ export function renderPeople(people: PeopleResult, sort: BoardMetric, screen: Sc
     ]),
     2,
     people.people.map(value),
+    CONTRIBUTOR_LABELS,
   );
-  out.push("", heading(screen, "Contributors", "commits · change · lines · repositories"));
   out.push(
+    "",
     ...table(
       rows,
       [{ align: "right" }, { shrink: true }, {}, { align: "right" }, {}, {}, {}],
       screen,
+      2,
+      { title: "Contributors", labels: CONTRIBUTOR_LABELS },
     ),
   );
   if (people.totalPeople > people.people.length)
