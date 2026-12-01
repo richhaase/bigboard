@@ -22,6 +22,11 @@ const repos: ConfiguredRepository[] = [
 ];
 const code = (expected: string) => (error: unknown) =>
   error instanceof BoardError && error.code === expected;
+async function until(condition: () => boolean, message: string): Promise<void> {
+  for (let attempt = 0; attempt < 400 && !condition(); attempt += 1)
+    await new Promise(resolve => setTimeout(resolve, 5));
+  assert.ok(condition(), message);
+}
 function deferred() {
   let resolve!: () => void;
   const promise = new Promise<void>(done => {
@@ -62,8 +67,11 @@ function fixtures() {
   const tips = new Map<string, { revision: string | null; fetchedAt: string | null }>();
   const tip = (id: string) => tips.get(id) ?? { revision: "a".repeat(40), fetchedAt: null };
   let beforeGit: (() => Promise<void>) | undefined;
+  const switches = { autoRefresh: true, fetch: true };
   const dependencies = {
     now: () => NOW,
+    autoRefresh: () => switches.autoRefresh,
+    fetchEnabled: () => switches.fetch,
     describeRepository: async (path: string) => {
       calls.describe += 1;
       return repos.find(repo => repo.path === path)!;
@@ -121,6 +129,7 @@ function fixtures() {
   return {
     dependencies,
     calls,
+    switches,
     setTip: (id: string, revision: string | null, fetchedAt: string | null = null) => {
       tips.set(id, { revision, fetchedAt });
     },
@@ -955,17 +964,14 @@ test("opening collects in the background only when the collection is missing or 
   data.delayGit(async () => {});
   assert.equal(store.refreshIfStale(), false);
   now = new Date(NOW.getTime() + 7 * 3_600_000);
-  const previous = process.env.BIGBOARD_AUTO_REFRESH;
-  process.env.BIGBOARD_AUTO_REFRESH = "0";
-  try {
-    assert.equal(store.refreshIfStale(), false);
-  } finally {
-    if (previous === undefined) delete process.env.BIGBOARD_AUTO_REFRESH;
-    else process.env.BIGBOARD_AUTO_REFRESH = previous;
-  }
+  data.switches.autoRefresh = false;
+  assert.equal(store.refreshIfStale(), false);
+  data.switches.autoRefresh = true;
   assert.equal(store.refreshIfStale(), true);
-  await new Promise(resolve => setTimeout(resolve, 20));
-  assert.equal(data.calls.git, 4);
+  await until(
+    () => data.calls.git === 4,
+    "the stale refresh should collect both repositories again",
+  );
 });
 
 test("People can rank by lines changed with their own cursor and previous-period lines", async t => {
@@ -1158,7 +1164,7 @@ test("a refresh in a second process joins the one already collecting instead of 
     heard.push(progress.status);
   });
   const third = other.refresh();
-  await new Promise(resolve => setTimeout(resolve, 50));
+  await until(() => heard.length > 0, "the second process should follow the running refresh");
   assert.equal(other.refreshIfStale(), false);
   gate.resolve();
   const [original, joined, alsoJoined] = await Promise.all([first, second, third]);
@@ -1326,14 +1332,9 @@ test("opening does not wait when refreshes are manual, a refresh just failed, or
   await store.configure(undefined, true, 0);
   await store.refresh();
   data.setTip("example/widget", "b".repeat(40));
-  const previous = process.env.BIGBOARD_AUTO_REFRESH;
-  process.env.BIGBOARD_AUTO_REFRESH = "0";
-  try {
-    assert.equal(await store.bringUpToDate(), false);
-  } finally {
-    if (previous === undefined) delete process.env.BIGBOARD_AUTO_REFRESH;
-    else process.env.BIGBOARD_AUTO_REFRESH = previous;
-  }
+  data.switches.autoRefresh = false;
+  assert.equal(await store.bringUpToDate(), false);
+  data.switches.autoRefresh = true;
   assert.equal(data.calls.probe, 0);
   const entered = deferred(),
     gate = deferred();
@@ -1426,14 +1427,9 @@ test("refresh fetches every clone first and names the ones it could not fetch, a
   assert.equal(narrowed.fetch, false);
   const on = await store.configure(undefined, false, undefined, { fetch: true });
   assert.equal("fetch" in on, false);
-  const previous = process.env.BIGBOARD_FETCH;
-  process.env.BIGBOARD_FETCH = "0";
-  try {
-    await store.refresh();
-  } finally {
-    if (previous === undefined) delete process.env.BIGBOARD_FETCH;
-    else process.env.BIGBOARD_FETCH = previous;
-  }
+  data.switches.fetch = false;
+  await store.refresh();
+  data.switches.fetch = true;
   assert.equal(data.calls.fetch, 2);
   data.onFetch(() => true);
   assert.deepEqual((await store.refresh()).notFetched, []);

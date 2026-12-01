@@ -17,6 +17,8 @@ export interface Dependencies {
   collectGitHistory: typeof collectGitHistory;
   probeRepository: typeof probeRepository;
   fetchRepository: typeof fetchRepository;
+  autoRefresh: () => boolean;
+  fetchEnabled: () => boolean;
 }
 
 export function withDefaults(overrides: Partial<Dependencies>): Dependencies {
@@ -29,6 +31,8 @@ export function withDefaults(overrides: Partial<Dependencies>): Dependencies {
     collectGitHistory,
     probeRepository,
     fetchRepository,
+    autoRefresh: () => process.env.BIGBOARD_AUTO_REFRESH !== "0",
+    fetchEnabled: () => process.env.BIGBOARD_FETCH !== "0",
     ...overrides,
   };
 }
