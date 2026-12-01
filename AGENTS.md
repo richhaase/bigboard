@@ -32,9 +32,16 @@ and the tool descriptions against the code when behaviour changes.
   `BIGBOARD_COMMAND`, registered as `<wrapper> mcp`. Skills call MCP tools and
   do not shell out to the terminal commands. Test it only against temporary
   home folders.
-- Nothing puts a `bigboard` command on `PATH` yet; from a checkout it is
-  `node bundle/server.cjs`. Keep the README honest about that until a package
-  provides the command.
+- Homebrew is the supported install: the formula puts `bigboard` on `PATH`
+  at a path that survives upgrades and sets `BIGBOARD_COMMAND` to it. From a
+  checkout the command is `node bundle/server.cjs`. Do not publish to npm
+  without a decision: a global npm install lives inside one Node version, so
+  the registered path breaks when that version changes.
+- Release only when asked, by tagging `vX.Y.Z` on `main` after the version
+  is raised in a pull request. The tag runs `.github/workflows/release.yml`,
+  which checks the tagged code, creates the GitHub release, and writes the
+  formula from `scripts/homebrew-formula.mjs` to `richhaase/homebrew-tap`.
+  The program needs no signing or notarization because it ships no binary.
 - Keep the skill names `bigboard-explore` and `bigboard-configure`, each equal
   to its folder name, without custom title overrides.
 - The store records a schema version in SQLite's `user_version`. Raise

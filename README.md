@@ -21,13 +21,31 @@ works from local Git history, so it still opens offline.
 
 ## Install or update
 
-BigBoard runs from the committed bundle in a checkout of this repository. It
-needs no compiler, `npm install`, or install script.
+With Homebrew:
+
+```sh
+brew install richhaase/tap/bigboard
+bigboard install
+```
+
+Homebrew installs Node if needed and puts a `bigboard` command on your
+`PATH`. After `brew upgrade bigboard`, run `bigboard install` again to
+refresh the skills.
+
+Without Homebrew, BigBoard runs from the committed bundle in a checkout of
+this repository. It needs no compiler, `npm install`, or install script:
 
 ```sh
 git clone https://github.com/richhaase/bigboard.git
 cd bigboard
 node bundle/server.cjs install
+```
+
+From a checkout there is no `bigboard` command; run `node bundle/server.cjs`
+wherever this guide says `bigboard`, or add an alias:
+
+```sh
+alias bigboard='node /absolute/path/to/bigboard/bundle/server.cjs'
 ```
 
 `install` does three things and is safe to run again:
@@ -43,28 +61,24 @@ node bundle/server.cjs install
   existing `bigboard` registration that points elsewhere, and leaves alone
   one that a plugin provides.
 
-The registration records the absolute path of the Node binary that ran
-`install` and of this checkout's `bundle/server.cjs`. Keep the checkout in
-place, and run `install` again after updating it, moving it, or changing Node
-versions. Start a fresh chat afterwards.
+What the registration records depends on how BigBoard was installed:
 
-A wrapper, such as a package manager's launcher, can register itself instead
-by setting `BIGBOARD_COMMAND` to its own absolute path when it runs `install`.
-The registered command is then `<wrapper> mcp`.
+- **Homebrew:** the `bigboard` command at a path that stays the same across
+  upgrades, so the registration survives them.
+- **A checkout:** the absolute path of the Node binary that ran `install` and
+  of the checkout's `bundle/server.cjs`. Keep the checkout in place, and run
+  `install` again after updating it, moving it, or changing Node versions.
 
-### The `bigboard` command
+Start a fresh chat after installing or updating.
 
-Nothing in this repository puts a `bigboard` command on your `PATH` yet. The
-commands below are written as `bigboard` for brevity; from a checkout, run
-`node bundle/server.cjs` in its place, or add an alias:
-
-```sh
-alias bigboard='node /absolute/path/to/bigboard/bundle/server.cjs'
-```
+A launcher registers itself by setting `BIGBOARD_COMMAND` to its own absolute
+path when it runs `install`; the registered command is then `<launcher> mcp`.
+The Homebrew command does this.
 
 The earlier native macOS app was also installed as `bigboard`, through a
-Homebrew cask. It is a different program with different commands. That app
-remains in this repository's history at tag `v3.2.1`.
+Homebrew cask that the formula replaces. It is a different program with
+different commands, and remains in this repository's history at tag
+`v3.2.1`. If you have it, run `brew uninstall --cask bigboard` first.
 
 ### Uninstall
 
@@ -74,6 +88,7 @@ codex mcp remove bigboard
 rm ~/.claude/skills/bigboard-explore ~/.claude/skills/bigboard-configure
 rm ~/.agents/skills/bigboard-explore ~/.agents/skills/bigboard-configure
 rm -r ~/.local/share/bigboard
+brew uninstall bigboard
 ```
 
 If `XDG_DATA_HOME` is set, the last path is `$XDG_DATA_HOME/bigboard`.
@@ -337,8 +352,8 @@ Run `bigboard doctor` first.
 
 - **`not registered; run bigboard install`:** run `install`, then start a
   fresh chat.
-- **`registered with a different command`:** the checkout moved or Node
-  changed. Run `install` again.
+- **`registered with a different command`:** BigBoard was installed another
+  way, or the checkout moved or Node changed. Run `install` again.
 - **`a plugin already provides a server with this name`:** remove that
   plugin, then run `install`.
 - **`something else is already there; left as it is`:** a skill folder of the
@@ -385,6 +400,23 @@ Environment variables:
 
 Boards saved by the earliest plugin versions are upgraded on first read:
 they keep their IDs and period, and their repository filter resets to all.
+
+### Releasing
+
+A release is a version tag on `main`. Raise `version` in `package.json` and
+the lockfile in a pull request, then tag the merged commit `vX.Y.Z`. The
+Release workflow then:
+
+- checks the tag matches the version and is on `main`;
+- runs `npm run check` on the tagged code and rejects bundle drift;
+- creates the GitHub release if it does not exist;
+- downloads the published archive, checks it runs and reports the version;
+- writes `Formula/bigboard.rb` in `richhaase/homebrew-tap` with that
+  archive's checksum.
+
+A tag with a suffix, such as `v4.1.0-rc.1`, becomes a prerelease and does not
+touch the tap. To publish a tag that already exists, run the workflow by hand
+with the tag name.
 
 ### Icon
 
