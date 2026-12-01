@@ -18,6 +18,7 @@ test("the command prints help and its version without opening the store, and rej
     const help = run(...args);
     assert.equal(help.status, 0);
     assert.match(help.stdout, /^Usage: bigboard <command>/);
+    for (const name of ["summary", "people", "sources", "refresh"]) assert.match(help.stdout, new RegExp(`^\\s+${name}\\s`, "m"));
     assert.match(help.stdout, /^\s+mcp\s/m);
     assert.equal(help.stderr, "");
   }

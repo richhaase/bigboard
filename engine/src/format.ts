@@ -1,4 +1,5 @@
-import type { ActivityDigest, BoardSnapshot, EvidenceResult, PeopleResult } from "./shared";
+import type { RefreshResult } from "./core";
+import type { ActivityDigest, BoardMetric, BoardSnapshot, EvidenceResult, PeopleResult, SourceConfiguration } from "./shared";
 
 export function boardText(board: BoardSnapshot): string {
   return `BigBoard ${board.boardId}, revision ${board.revision}, snapshot ${board.snapshotId}. ${board.query.repository}, ` +
@@ -57,4 +58,28 @@ export function digestText(digest: ActivityDigest): string {
     for (const area of digest.areas) lines.push(`- ${area.repository} ${area.area}: ${area.commits} commits, +${area.additions}/-${area.deletions}`);
   }
   return lines.join("\n");
+}
+export function peopleListText(people: PeopleResult, sort: BoardMetric): string {
+  const { query, scope } = people;
+  const lines = [
+    `BigBoard people: ${query.repository === "all" ? "all configured repositories" : query.repository}, last ${query.days} day${query.days === 1 ? "" : "s"}, [${scope.since}, ${scope.until}) UTC, ranked by ${sort === "lines" ? "lines changed" : "commits"}.`,
+    people.coverage.note,
+  ];
+  if (people.people.length) lines.push("");
+  people.people.forEach((person, index) => lines.push(`${index + 1}. ${person.name} <${person.identity}>${person.newInPeriod ? " (new)" : ""}: ${person.commits} commits${change(person.commits, person.previousCommits)}, +${person.additions}/-${person.deletions}, in ${person.repositories.join(", ")}`));
+  if (people.totalPeople > people.people.length) lines.push(`and ${people.totalPeople - people.people.length} more contributors`);
+  return lines.join("\n");
+}
+export function sourcesText(sources: SourceConfiguration, board: BoardSnapshot): string {
+  const count = sources.repositories.length;
+  const lines = [`BigBoard sources: ${count} configured clone${count === 1 ? "" : "s"}, settings revision ${sources.revision}. ${board.collectedAt ? `Collected ${board.collectedAt}.` : "Nothing collected yet."} BigBoard reads local tracking refs and never fetches.`];
+  if (count) lines.push("");
+  for (const repo of sources.repositories) {
+    const fetchedAt = board.coverage.repositories.find(coverage => coverage.repository === repo.id)?.fetchedAt;
+    lines.push(`- ${repo.id} (${repo.remote}/${repo.defaultBranch}) at ${repo.path}: ${fetchedAt ? `last fetch recorded ${fetchedAt}` : "no fetch recorded"}`);
+  }
+  return lines.join("\n");
+}
+export function refreshText(refreshed: RefreshResult): string {
+  return `${refreshed.note} ${refreshed.repositoryCount} repositor${refreshed.repositoryCount === 1 ? "y" : "ies"} collected at ${refreshed.collectedAt}.${refreshed.joined ? " Joined a refresh that was already running." : ""}`;
 }

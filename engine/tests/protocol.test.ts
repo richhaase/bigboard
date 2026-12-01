@@ -4,6 +4,7 @@ import { access, chmod, cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node
 import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import { promisify } from "node:util";
+import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -70,7 +71,12 @@ async function installation(t: TestContext) {
   };
   const stop = async (client: Client) => { await client.close(); clients.delete(client); };
   const configure = async (client: Client) => value<SourceConfiguration>(await client.callTool({ name: "configure_sources", arguments: { paths, expected_revision: 0 } }));
-  return { paths, start, stop, configure, stateDirectory, ghCallMarker: fakeGH + ".called" };
+  const cli = async (...args: string[]) => {
+    const environment = { ...getDefaultEnvironment(), PATH: bin + delimiter + (process.env.PATH ?? ""), XDG_STATE_HOME: stateRoot, BIGBOARD_STATE_DIR: "" };
+    try { return { code: 0, ...await exec(process.execPath, [join(installed, "bundle", "server.cjs"), ...args], { encoding: "utf8", env: environment, timeout: 30_000 }) }; }
+    catch (error) { const failed = error as { code: number; stdout: string; stderr: string }; return { code: failed.code, stdout: failed.stdout, stderr: failed.stderr }; }
+  };
+  return { paths, start, stop, configure, cli, stateDirectory, ghCallMarker: fakeGH + ".called" };
 }
 
 test("clean installed bundle exposes source tools and keeps polling calls headless", async t => {
@@ -259,4 +265,56 @@ test("opening collects stale sources in the background and one call summarizes t
   assert.doesNotMatch(text, /[{}]/);
   const adjusted = value<SourceConfiguration>(await client.callTool({ name: "configure_sources", arguments: { remove: ["example/other"], expected_revision: 1 } }));
   assert.deepEqual(adjusted.repositories.map(repo => repo.id), ["example/widget"]);
+});
+
+test("terminal commands print the same results as the matching tools without saving boards", async t => {
+  const { start, configure, cli, stateDirectory } = await installation(t);
+  const client = await start();
+  const configured = await configure(client);
+  const empty = await cli("summary");
+  assert.equal(empty.code, 0);
+  assert.match(empty.stdout, /^BigBoard digest: all configured repositories, last 7 days/);
+  const refreshed = await cli("refresh");
+  assert.equal(refreshed.code, 0);
+  assert.match(refreshed.stdout, /^Git history collection completed\. 2 repositories collected at /);
+  assert.match(refreshed.stderr, /Git repositories checked 2\/2\./);
+  const again = JSON.parse((await cli("refresh", "--json")).stdout);
+  assert.deepEqual([again.complete, again.repositoryCount, again.configurationRevision], [true, 2, configured.revision]);
+
+  const summary = await client.callTool({ name: "summarize_activity", arguments: { days: 14, repository: "example/widget" } });
+  const summaryText = (summary.content as Array<{ text: string }>)[0].text;
+  assert.deepEqual(JSON.parse((await cli("summary", "--days", "14", "--repo", "example/widget", "--json")).stdout), value<ActivityDigest>(summary));
+  assert.equal((await cli("summary", "--days", "14", "--repo", "example/widget")).stdout, `${summaryText}\n`);
+  assert.deepEqual(JSON.parse((await cli("summary", "--json")).stdout), value<ActivityDigest>(await client.callTool({ name: "summarize_activity", arguments: {} })));
+
+  assert.deepEqual(JSON.parse((await cli("sources", "--json")).stdout), value<SourceConfiguration>(await client.callTool({ name: "list_sources", arguments: {} })));
+  const sources = (await cli("sources")).stdout;
+  assert.match(sources, /^BigBoard sources: 2 configured clones, settings revision 1\. Collected /);
+  assert.match(sources, /- example\/widget \(origin\/main\) at .*: no fetch recorded/);
+
+  const database = new DatabaseSync(join(stateDirectory, "boards.sqlite"), { readOnly: true });
+  t.after(() => database.close());
+  const boards = () => Number(database.prepare("SELECT count(*) AS total FROM boards").get()!.total);
+  assert.equal(boards(), 0);
+  const people = JSON.parse((await cli("people", "--lines", "--json")).stdout) as PeopleResult;
+  const listing = (await cli("people")).stdout;
+  assert.equal(boards(), 0);
+  const opened = board(await client.callTool({ name: "open_board", arguments: {} }));
+  const compared = board(await client.callTool({ name: "update_board", arguments: { board_id: opened.boardId, expected_revision: opened.revision, compare: true } }));
+  const expected = value<PeopleResult>(await client.callTool({ name: "query_people", arguments: { board_id: compared.boardId, snapshot_id: compared.snapshotId, sort: "lines" } }));
+  const identity = { boardId: "", revision: 0, snapshotId: "" };
+  assert.deepEqual({ ...people, ...identity }, { ...expected, ...identity });
+  assert.equal(people.people[0].commits, 2);
+  assert.match(listing, /^BigBoard people: all configured repositories, last 7 days, .* ranked by commits\./);
+  assert.match(listing, /^1\. Contributor A <contributor@example\.invalid>: 2 commits \(0 vs 2 in the previous period\)/m);
+
+  const missing = await cli("people", "--repo", "example/missing", "--json");
+  assert.equal(missing.code, 1);
+  assert.equal(JSON.parse(missing.stdout).error.code, "repository_not_configured");
+  const period = await cli("people", "--days", "3");
+  assert.deepEqual([period.code, period.stdout], [1, ""]);
+  assert.match(period.stderr, /^bigboard people: Use days 1, 7, 14, 30, 90, 180/);
+  const usage = await cli("sources", "--days", "7");
+  assert.deepEqual([usage.code, usage.stdout], [2, ""]);
+  assert.match(usage.stderr, /^bigboard sources: /);
 });
