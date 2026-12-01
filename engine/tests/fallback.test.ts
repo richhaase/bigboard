@@ -362,3 +362,17 @@ test("retrying a failed opening result asks the conversation to reopen the board
   assert.equal(messages.length, 1);
   assert.equal(controller.getState().notice, "Reopen requested in the conversation.");
 });
+
+test("a late board delivered only as JSON text opens, and other text stays unreadable", async t => {
+  const { controller, opened, deliver } = await undelivered(t, 5);
+  await waitFor(() => controller.getState().phase === "overdue", "overdue board");
+  deliver({ content: [{ type: "text", text: "BigBoard: 12 commits in the last 7 days." }] });
+  assert.match(controller.getState().error!, /unreadable board/);
+  assert.equal(controller.getState().phase, "overdue");
+  deliver({ content: [{ type: "text", text: JSON.stringify({ boardId: opened.boardId }) }] });
+  assert.equal(controller.getState().phase, "overdue");
+  deliver({ content: [{ type: "text", text: JSON.stringify(opened) }] });
+  assert.equal(controller.getState().phase, "ready");
+  assert.equal(controller.getState().error, null);
+  assert.equal(controller.getState().snapshot?.snapshotId, opened.snapshotId);
+});

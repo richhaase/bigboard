@@ -1,7 +1,7 @@
 import { BoardError } from "../errors";
 import { projectEvidence, projectPeople, projectSnapshot, snapshotIdFor, validateQuery, type ProjectedBoard } from "../projection";
 import type { BoardQuery, BoardSnapshot, PanelWorkspace, SelectionContext } from "../shared";
-import type { BoardBridge, ToolResult } from "./controller";
+import { boardInResult, type BoardBridge, type ToolResult } from "./controller";
 
 export interface PanelDataSource {
   embedded(): PanelWorkspace | null;
@@ -68,8 +68,8 @@ export class FallbackBridge implements BoardBridge {
 
   connect(onResult: (result: ToolResult) => void, onTeardown?: () => void): Promise<void> {
     return this.live.connect(result => {
-      const snapshot = result.structuredContent as BoardSnapshot | undefined;
-      if (!result.isError && typeof snapshot?.snapshotId === "string" && snapshot.query) {
+      const snapshot = boardInResult(result);
+      if (snapshot) {
         this.opened = snapshot;
         this.local = null;
       }

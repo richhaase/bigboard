@@ -66,14 +66,30 @@ function toolError(result: ToolResult): void {
   if (result.isError) throw new Error(result.content?.find((item) => item.type === "text")?.text ?? "BigBoard could not complete the request.");
 }
 
+function isBoard(value: unknown): value is BoardSnapshot {
+  const board = value as BoardSnapshot | null | undefined;
+  return Boolean(board && typeof board === "object" && typeof board.boardId === "string" && typeof board.revision === "number" &&
+    typeof board.snapshotId === "string" && Array.isArray(board.buckets) && board.query &&
+    board.scope && board.coverage && board.totals && board.configuration);
+}
+
+export function boardInResult(result: ToolResult): BoardSnapshot | undefined {
+  if (result.isError) return undefined;
+  if (isBoard(result.structuredContent)) return result.structuredContent;
+  for (const item of result.content ?? []) {
+    if (item.type !== "text" || typeof item.text !== "string" || !item.text.trimStart().startsWith("{")) continue;
+    try {
+      const parsed: unknown = JSON.parse(item.text);
+      if (isBoard(parsed)) return parsed;
+    } catch {}
+  }
+  return undefined;
+}
+
 export function snapshotFromResult(result: ToolResult): BoardSnapshot {
   toolError(result);
-  const value = result.structuredContent as BoardSnapshot | undefined;
-  if (!value || typeof value.boardId !== "string" || typeof value.revision !== "number" ||
-      typeof value.snapshotId !== "string" || !Array.isArray(value.buckets) || !value.query ||
-      !value.scope || !value.coverage || !value.totals || !value.configuration) {
-    throw new Error("BigBoard returned an unreadable board. Reopen it from the conversation.");
-  }
+  const value = boardInResult(result);
+  if (!value) throw new Error("BigBoard returned an unreadable board. Reopen it from the conversation.");
   return value;
 }
 
