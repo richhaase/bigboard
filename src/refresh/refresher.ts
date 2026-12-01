@@ -52,13 +52,11 @@ function unreadable(repository: ConfiguredRepository): GitCollectionResult {
   );
 }
 
-function reusable(collected: GitCollectionResult | undefined, probe: Probe | undefined): boolean {
-  return Boolean(
-    collected &&
-      probe &&
-      probe.revision !== null &&
-      probe.revision === collected.revision &&
-      (collected.complete || collected.shallow || collected.partial),
+function reusable(collected: GitCollectionResult, probe: Probe): boolean {
+  return (
+    probe.revision !== null &&
+    probe.revision === collected.revision &&
+    (collected.complete || collected.shallow || collected.partial)
   );
 }
 
@@ -223,6 +221,7 @@ export class Refresher {
     };
     const git: GitCollectionResult[] = [];
     const queue: ConfiguredRepository[] = [];
+    let reused = 0;
     for (const repo of configuration.repositories) {
       const collected = before(repo.id);
       const probe = probes?.get(repo.id);
@@ -234,10 +233,10 @@ export class Refresher {
             records: collected.records.filter(record => record.timestamp >= window.since),
           }),
         );
-        reporter.progress.git.completedRepositories += 1;
+        reused += 1;
       } else queue.push(repo);
     }
-    if (reporter.progress.git.completedRepositories) reporter.publish();
+    reporter.reused(reused);
     await Promise.all(
       Array.from({ length: Math.min(COLLECTIONS_AT_ONCE, queue.length) }, async () => {
         for (let repo = queue.shift(); repo; repo = queue.shift()) {

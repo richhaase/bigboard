@@ -49,6 +49,12 @@ export class ProgressReporter {
     this.publish();
   }
 
+  reused(count: number): void {
+    if (!count) return;
+    this.progress.git.completedRepositories += count;
+    this.publish();
+  }
+
   repositoryDone(): void {
     if (this.progress.status !== "running") return;
     this.progress.git.completedRepositories += 1;

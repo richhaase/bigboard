@@ -36,8 +36,7 @@ import { stateDirectory } from "./store/paths";
 
 export { BoardError } from "./errors";
 export type { RefreshResult } from "./refresh/refresher";
-export { SCHEMA_VERSION } from "./store/database";
-export { stateDirectory } from "./store/paths";
+export { SCHEMA_VERSION, storedSchemaVersion } from "./store/database";
 
 const UNSAVED_BOARD_ID = "00000000-0000-0000-0000-000000000000";
 

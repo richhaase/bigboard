@@ -223,6 +223,118 @@ function activityLines(screen: Screen, digest: ActivityDigest): string[] {
   ];
 }
 
+function repositoryLines(screen: Screen, digest: ActivityDigest, commits: boolean): string[] {
+  if (!digest.repositories.length) return [];
+  const { scope } = digest;
+  const out: string[] = [];
+  const owner = sharedOwner(digest.coverage.repositories.map(repo => repo.repository));
+  const name = named(owner);
+  const cells = digest.repositories.map(repo => [
+    name(repo.repository),
+    "",
+    number(repo.commits),
+    change(screen, repo.commits, repo.previousCommits),
+    lines(screen, repo.additions, repo.deletions),
+    paint(screen, plural(repo.people, "person", "people"), "dim"),
+  ]);
+  const rows = drawBars(
+    screen,
+    cells,
+    1,
+    digest.repositories.map(repo => repo.commits),
+    REPOSITORY_LABELS,
+  );
+  out.push(
+    "",
+    ...table(rows, [{ shrink: true }, {}, { align: "right" }, {}, {}, {}], screen, 2, {
+      title: owner ? `Repositories in ${owner}` : "Repositories",
+      labels: REPOSITORY_LABELS,
+    }),
+  );
+  if (commits)
+    for (const repo of digest.repositories) {
+      if (!repo.recent.length) continue;
+      out.push("", paint(screen, `  ${name(repo.repository)}`, "bold"));
+      out.push(
+        ...table(
+          repo.recent.map(commit => [
+            paint(screen, dateLabel(commit.timestamp, scope.timezone), "dim"),
+            paint(screen, commit.sha.slice(0, 7), "yellow"),
+            commit.subject,
+            paint(screen, commit.contributor, "dim"),
+          ]),
+          [{}, {}, { shrink: true }, {}],
+          screen,
+          4,
+        ),
+      );
+    }
+  if (digest.otherRepositories)
+    out.push(
+      paint(
+        screen,
+        `  and ${plural(digest.otherRepositories, "more repository", "more repositories")}`,
+        "dim",
+      ),
+    );
+  return out;
+}
+
+function peopleLines(screen: Screen, digest: ActivityDigest): string[] {
+  if (!digest.people.length) return [];
+  const out: string[] = [];
+  const names = displayNames(digest.people);
+  const rows = drawBars(
+    screen,
+    digest.people.map((person, index) => [
+      names[index],
+      "",
+      number(person.commits),
+      change(screen, person.commits, person.previousCommits),
+      lines(screen, person.additions, person.deletions),
+    ]),
+    1,
+    digest.people.map(person => person.commits),
+    PEOPLE_LABELS,
+  );
+  out.push(
+    "",
+    ...table(rows, [{ shrink: true }, {}, { align: "right" }, {}, {}], screen, 2, {
+      title: "People",
+      labels: PEOPLE_LABELS,
+    }),
+  );
+  if (digest.otherPeople)
+    out.push(paint(screen, `  and ${plural(digest.otherPeople, "more contributor")}`, "dim"));
+  return out;
+}
+
+function areaLines(screen: Screen, digest: ActivityDigest): string[] {
+  if (!digest.areas.length) return [];
+  const { query } = digest;
+  const out: string[] = [];
+  const rows = drawBars(
+    screen,
+    digest.areas.map(area => [
+      `${query.repository === "all" ? `${area.repository.split("/")[1] ?? area.repository} ` : ""}${area.area}`,
+      "",
+      number(area.commits),
+      lines(screen, area.additions, area.deletions),
+    ]),
+    1,
+    digest.areas.map(area => area.commits),
+    AREA_LABELS,
+  );
+  out.push(
+    "",
+    ...table(rows, [{ shrink: true }, {}, { align: "right" }, {}], screen, 2, {
+      title: "Most-changed areas",
+      labels: AREA_LABELS,
+    }),
+  );
+  return out;
+}
+
 export function renderSummary(digest: ActivityDigest, screen: Screen, commits = false): string {
   const { totals, scope, query } = digest;
   const out = titleLines(screen, scope, query.days, query.repository, digest.collectedAt);
@@ -248,106 +360,11 @@ export function renderSummary(digest: ActivityDigest, screen: Screen, commits = 
   const chart = activityLines(screen, digest);
   if (chart.length) out.push("", ...chart);
 
-  if (digest.repositories.length) {
-    const owner = sharedOwner(digest.coverage.repositories.map(repo => repo.repository));
-    const name = named(owner);
-    const cells = digest.repositories.map(repo => [
-      name(repo.repository),
-      "",
-      number(repo.commits),
-      change(screen, repo.commits, repo.previousCommits),
-      lines(screen, repo.additions, repo.deletions),
-      paint(screen, plural(repo.people, "person", "people"), "dim"),
-    ]);
-    const rows = drawBars(
-      screen,
-      cells,
-      1,
-      digest.repositories.map(repo => repo.commits),
-      REPOSITORY_LABELS,
-    );
-    out.push(
-      "",
-      ...table(rows, [{ shrink: true }, {}, { align: "right" }, {}, {}, {}], screen, 2, {
-        title: owner ? `Repositories in ${owner}` : "Repositories",
-        labels: REPOSITORY_LABELS,
-      }),
-    );
-    if (commits)
-      for (const repo of digest.repositories) {
-        if (!repo.recent.length) continue;
-        out.push("", paint(screen, `  ${name(repo.repository)}`, "bold"));
-        out.push(
-          ...table(
-            repo.recent.map(commit => [
-              paint(screen, dateLabel(commit.timestamp, scope.timezone), "dim"),
-              paint(screen, commit.sha.slice(0, 7), "yellow"),
-              commit.subject,
-              paint(screen, commit.contributor, "dim"),
-            ]),
-            [{}, {}, { shrink: true }, {}],
-            screen,
-            4,
-          ),
-        );
-      }
-    if (digest.otherRepositories)
-      out.push(
-        paint(
-          screen,
-          `  and ${plural(digest.otherRepositories, "more repository", "more repositories")}`,
-          "dim",
-        ),
-      );
-  }
-
-  if (digest.people.length) {
-    const names = displayNames(digest.people);
-    const rows = drawBars(
-      screen,
-      digest.people.map((person, index) => [
-        names[index],
-        "",
-        number(person.commits),
-        change(screen, person.commits, person.previousCommits),
-        lines(screen, person.additions, person.deletions),
-      ]),
-      1,
-      digest.people.map(person => person.commits),
-      PEOPLE_LABELS,
-    );
-    out.push(
-      "",
-      ...table(rows, [{ shrink: true }, {}, { align: "right" }, {}, {}], screen, 2, {
-        title: "People",
-        labels: PEOPLE_LABELS,
-      }),
-    );
-    if (digest.otherPeople)
-      out.push(paint(screen, `  and ${plural(digest.otherPeople, "more contributor")}`, "dim"));
-  }
-
-  if (digest.areas.length) {
-    const rows = drawBars(
-      screen,
-      digest.areas.map(area => [
-        `${query.repository === "all" ? `${area.repository.split("/")[1] ?? area.repository} ` : ""}${area.area}`,
-        "",
-        number(area.commits),
-        lines(screen, area.additions, area.deletions),
-      ]),
-      1,
-      digest.areas.map(area => area.commits),
-      AREA_LABELS,
-    );
-    out.push(
-      "",
-      ...table(rows, [{ shrink: true }, {}, { align: "right" }, {}], screen, 2, {
-        title: "Most-changed areas",
-        labels: AREA_LABELS,
-      }),
-    );
-  }
+  out.push(
+    ...repositoryLines(screen, digest, commits),
+    ...peopleLines(screen, digest),
+    ...areaLines(screen, digest),
+  );
 
   const notes = coverageNotes(screen, digest.coverage, digest.collectedAt);
   if (notes.length) out.push("", ...notes.map(note => truncate(note, 400)));

@@ -23,7 +23,7 @@ import {
 
 const boardId = z.string().uuid();
 const annotations = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
-async function result<T extends object>(
+async function toolResult<T extends object>(
   operation: () => T | Promise<T>,
   format: (value: T) => string = JSON.stringify,
 ): Promise<CallToolResult> {
@@ -94,7 +94,7 @@ export function createBigboardServer(html: string, store: BoardStore): McpServer
       _meta: { ui: { resourceUri: BOARD_RESOURCE_URI, visibility: ["model", "app"] } },
     },
     ({ board_id, view }) =>
-      result(async () => {
+      toolResult(async () => {
         await store.bringUpToDate();
         return { ...(await store.open(board_id)), initialView: view ?? "activity" };
       }, boardText),
@@ -110,7 +110,7 @@ export function createBigboardServer(html: string, store: BoardStore): McpServer
       _meta: { ui: { visibility: ["model", "app"] } },
     },
     ({ board_id, known_snapshot_id }) =>
-      result(
+      toolResult(
         () => store.read(board_id, known_snapshot_id),
         board =>
           "unchanged" in board
@@ -140,7 +140,7 @@ export function createBigboardServer(html: string, store: BoardStore): McpServer
       _meta: { ui: { visibility: ["model", "app"] } },
     },
     ({ board_id, expected_revision, days, repository, compare }) =>
-      result(
+      toolResult(
         () =>
           store.update(board_id, expected_revision, {
             ...(days === undefined ? {} : { days }),
@@ -167,7 +167,7 @@ export function createBigboardServer(html: string, store: BoardStore): McpServer
       _meta: { ui: { visibility: ["model", "app"] } },
     },
     ({ board_id, snapshot_id, bucket_start, cursor, person_id }) =>
-      result(
+      toolResult(
         () =>
           store.evidence(board_id, snapshot_id, {
             bucketStart: bucket_start,
@@ -193,7 +193,7 @@ export function createBigboardServer(html: string, store: BoardStore): McpServer
       _meta: { ui: { visibility: ["model", "app"] } },
     },
     ({ board_id, snapshot_id, cursor, sort }) =>
-      result(() => store.people(board_id, snapshot_id, { cursor, sort }), peopleText),
+      toolResult(() => store.people(board_id, snapshot_id, { cursor, sort }), peopleText),
   );
   server.registerTool(
     "query_areas",
@@ -205,7 +205,7 @@ export function createBigboardServer(html: string, store: BoardStore): McpServer
       annotations,
       _meta: { ui: { visibility: ["model", "app"] } },
     },
-    ({ board_id, snapshot_id }) => result(() => store.areas(board_id, snapshot_id)),
+    ({ board_id, snapshot_id }) => toolResult(() => store.areas(board_id, snapshot_id)),
   );
   server.registerTool(
     "summarize_activity",
@@ -233,7 +233,7 @@ export function createBigboardServer(html: string, store: BoardStore): McpServer
       annotations,
     },
     ({ days, repository, compare }) =>
-      result(() => store.digest(days ?? 7, repository ?? "all", compare ?? true), digestText),
+      toolResult(() => store.digest(days ?? 7, repository ?? "all", compare ?? true), digestText),
   );
   server.registerTool(
     "discover_sources",
@@ -250,7 +250,7 @@ export function createBigboardServer(html: string, store: BoardStore): McpServer
       }),
       annotations,
     },
-    ({ roots }) => result(() => store.discover(roots)),
+    ({ roots }) => toolResult(() => store.discover(roots)),
   );
   server.registerTool(
     "list_sources",
@@ -261,7 +261,7 @@ export function createBigboardServer(html: string, store: BoardStore): McpServer
       inputSchema: {},
       annotations,
     },
-    () => result(() => store.sources()),
+    () => toolResult(() => store.sources()),
   );
   server.registerTool(
     "configure_sources",
@@ -280,7 +280,7 @@ export function createBigboardServer(html: string, store: BoardStore): McpServer
       annotations: { ...annotations, readOnlyHint: false },
     },
     ({ paths, add_paths, remove, import_native, fetch, expected_revision }) =>
-      result(() =>
+      toolResult(() =>
         store.configure(paths, import_native === true, expected_revision, {
           ...(add_paths === undefined ? {} : { add: add_paths }),
           ...(remove === undefined ? {} : { remove }),
@@ -299,7 +299,7 @@ export function createBigboardServer(html: string, store: BoardStore): McpServer
     },
     (_, extra) => {
       let lastProgress = -1;
-      return result(() =>
+      return toolResult(() =>
         store.refresh(extra.signal, progress => {
           const progressToken = extra._meta?.progressToken;
           const completed = progress.git.completedRepositories;

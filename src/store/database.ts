@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Dependencies } from "../dependencies";
@@ -10,7 +10,7 @@ import type {
   SourceConfiguration,
 } from "../shared";
 import { SECOND } from "../time";
-import { STORE_FILE } from "./paths";
+import { STORE_FILE, stateDirectory } from "./paths";
 import { readCollection, readConfiguration, readProgress } from "./schemas";
 
 export const SCHEMA_VERSION = 2;
@@ -28,6 +28,20 @@ export interface Workspace extends ProjectedWorkspace {
 
 export function userVersion(database: DatabaseSync): number {
   return Number(database.prepare("PRAGMA user_version").get()?.user_version ?? 0);
+}
+
+export function storedSchemaVersion(directory = stateDirectory()): {
+  path: string;
+  version: number | null;
+} {
+  const path = join(directory, STORE_FILE);
+  if (!existsSync(path)) return { path, version: null };
+  const database = new DatabaseSync(path, { readOnly: true });
+  try {
+    return { path, version: userVersion(database) };
+  } finally {
+    database.close();
+  }
 }
 
 export class StoreDatabase {

@@ -14,12 +14,10 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
+import { SCHEMA_VERSION, storedSchemaVersion } from "./board-store";
 import { BoardError } from "./errors";
 import { APP_VERSION } from "./shared";
-import { SCHEMA_VERSION, userVersion } from "./store/database";
-import { STORE_FILE, stateDirectory } from "./store/paths";
 
 const exec = promisify(execFile);
 const SERVER_NAME = "bigboard";
@@ -103,7 +101,7 @@ function sameFile(shipped: string, installed: string): boolean {
     return false;
   }
 }
-function current(shipped: string, installed: string): boolean {
+function skillUpToDate(shipped: string, installed: string): boolean {
   const icon = join(packageRoot(), "assets", "icon.png");
   if (existsSync(icon) && !sameFile(icon, join(installed, "assets", "icon.png"))) return false;
   return readdirSync(shipped, { recursive: true, withFileTypes: true })
@@ -151,14 +149,14 @@ async function registration(
   harness: (typeof HARNESSES)[number],
   command: string[],
 ): Promise<Registration> {
-  const current = await run(harness.name, harness.get);
-  if (!current.found) return { harness: harness.name, state: "not_installed" };
-  if (!current.ok) return { harness: harness.name, state: "not_registered" };
-  if (command.slice(0, -1).every(part => current.output.includes(part)))
+  const listing = await run(harness.name, harness.get);
+  if (!listing.found) return { harness: harness.name, state: "not_installed" };
+  if (!listing.ok) return { harness: harness.name, state: "not_registered" };
+  if (command.slice(0, -1).every(part => listing.output.includes(part)))
     return { harness: harness.name, state: "registered" };
   return {
     harness: harness.name,
-    state: /[\\/]plugins[\\/]/.test(current.output) ? "plugin" : "registered_elsewhere",
+    state: /[\\/]plugins[\\/]/.test(listing.output) ? "plugin" : "registered_elsewhere",
   };
 }
 
@@ -223,23 +221,14 @@ export async function install(): Promise<InstallReport> {
 }
 
 export async function doctor(): Promise<DoctorReport> {
-  const path = join(stateDirectory(), STORE_FILE);
-  let schemaVersion: number | null = null;
-  if (existsSync(path)) {
-    const database = new DatabaseSync(path, { readOnly: true });
-    try {
-      schemaVersion = userVersion(database);
-    } finally {
-      database.close();
-    }
-  }
+  const { path, version: schemaVersion } = storedSchemaVersion();
   const directory = join(dataDirectory(), "skills");
   const installed = skillNames(directory);
   const source = join(packageRoot(), "skills");
   const shipped = skillNames(source);
   const expected = [...new Set([...shipped, ...installed])].sort();
   const outdated = installed.length
-    ? shipped.filter(name => !current(join(source, name), join(directory, name)))
+    ? shipped.filter(name => !skillUpToDate(join(source, name), join(directory, name)))
     : [];
   const command = serverCommand();
   const servers: Registration[] = [];
