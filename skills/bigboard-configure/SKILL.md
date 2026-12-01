@@ -34,15 +34,19 @@ replace (`paths`), or import (`import_native`).
   `fetch:true` and `expected_revision` on its own; collected evidence is
   kept. Fetching is on unless `list_sources` shows `fetch: false`.
 
-Changing the repository selection clears previously collected evidence. Verify the selection with
+Any call that sets the repository selection clears previously collected
+evidence, even when the selection ends up the same, and returns boards
+filtered to a removed repository to all repositories. Verify the selection with
 `list_sources`. On conflict, reread and reconcile.
 For fresh history, call `refresh_sources` once; it fetches each clone's
 default branch, then collects, and joins a collection already running for the
 current sources. Allow up to 150 seconds and report coverage gaps and any
 clones in `notFetched`.
-Opening a board also collects in the background when the collection is missing
-or over six hours old; `BIGBOARD_AUTO_REFRESH=0` in the server environment
-keeps refreshes manual.
+Opening a board fetches and collects what changed, and collects in the
+background when the collection is missing or over six hours old;
+`BIGBOARD_AUTO_REFRESH=0` in the server environment keeps refreshes manual.
+`BIGBOARD_FETCH=0` there turns fetching off without showing in
+`list_sources`.
 Honor an explicit request to save without collecting.
 
 ## Activity/People viewing settings

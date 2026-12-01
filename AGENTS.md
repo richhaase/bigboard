@@ -3,8 +3,9 @@
 This repository owns the `bigboard` program: the terminal commands, the MCP
 server and its panel, and the `bigboard-explore` and `bigboard-configure`
 skills. The earlier native macOS app is in the history at tag `v3.2.1`. See
-the [guide](README.md) for data semantics and the desktop-host interaction
-checklist.
+the [guide](README.md) for data semantics and the desktop-host verification
+checklist. Check every statement in the README, the skills, the usage text,
+and the tool descriptions against the code when behaviour changes.
 
 ## Development and distribution
 
@@ -23,9 +24,15 @@ checklist.
 - `bigboard install` copies the skills to `$XDG_DATA_HOME/bigboard/skills`,
   links them into `~/.claude/skills` and `~/.agents/skills`, and registers
   `bigboard mcp` through `claude mcp add` and `codex mcp add` with an absolute
-  command. It never replaces a skill folder it did not link. Skills call MCP
-  tools and do not shell out to the terminal commands. Test it only against
-  temporary home folders.
+  command. It never replaces a skill folder it did not link, and copies
+  `assets/icon.png` into each installed skill, which is where the skills'
+  `./assets/icon.png` resolves. A wrapper names itself with an absolute
+  `BIGBOARD_COMMAND`, registered as `<wrapper> mcp`. Skills call MCP tools and
+  do not shell out to the terminal commands. Test it only against temporary
+  home folders.
+- Nothing puts a `bigboard` command on `PATH` yet; from a checkout it is
+  `node bundle/server.cjs`. Keep the README honest about that until a package
+  provides the command.
 - Keep the skill names `bigboard-explore` and `bigboard-configure`, each equal
   to its folder name, without custom title overrides.
 - The store records a schema version in SQLite's `user_version`. Raise
@@ -50,8 +57,11 @@ checklist.
   tree, or Git config, and never run gc or other maintenance. A failed fetch
   keeps the last fetched history and is reported, never hidden. Treat a
   clone's own configuration and hooks as untrusted: run no hooks, refuse to
-  fetch when repository-level configuration sets commands, credentials,
-  proxies, URL rewrites, or transports, and test each such case. Tests must not
+  fetch when repository-level configuration sets an SSH or askpass command,
+  credentials, proxies, URL rewrites, a bundle URI, or `http.*`, `ssh.*`, or
+  `protocol.*` options, and test each such case. Override, do not refuse,
+  settings that are common and harmless once overridden, such as a hooks
+  path. Tests must not
   reach the network: use `BIGBOARD_FETCH=0`, a fake, or a local remote.
 - Periods and intervals are calendar days in the machine's time zone, computed
   in `src/calendar.ts`; the zone travels with the workspace so the server and
@@ -69,7 +79,10 @@ checklist.
   branch or fetch time changed since the last collection before it returns,
   and starts a background collection when nothing is collected or the
   collection is over `AUTO_REFRESH_HOURS` old. `BIGBOARD_AUTO_REFRESH=0` turns
-  that off. Every refresh fetches first. The `fetch: false` source setting or
+  that off, and opening also skips both within ten minutes of a refresh that
+  failed or was cancelled. Every refresh fetches every clone first, except the
+  open-time collection, which fetched only the clones that were due. A
+  refresh that joins one already running reflects what that one fetched. The `fetch: false` source setting or
   `BIGBOARD_FETCH=0` turns fetching off. Bind selected intervals and people to the
   board's current snapshot when querying evidence.
 - Chart fills for added and removed lines use the `--added` and `--removed`

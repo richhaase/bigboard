@@ -5,11 +5,16 @@ import type { ActivityDigest, BoardMetric, BoardSnapshot, EvidenceResult, People
 function scopeText(scope: BoardSnapshot["scope"]): string {
   return `${localMoment(scope.since, scope.timezone)} to ${localMoment(scope.until, scope.timezone)} ${zoneLabel(scope.until, scope.timezone)} (calendar days in ${scope.timezone})`;
 }
+function unfetchedText(repositories: BoardSnapshot["coverage"]["repositories"]): string {
+  const unfetched = repositories.filter(repo => repo.fetchFailed).map(repo => repo.repository);
+  return unfetched.length ? ` Could not be fetched at the last refresh, so these show their last fetched history: ${unfetched.join(", ")}.` : "";
+}
 export function boardText(board: BoardSnapshot): string {
   return `BigBoard ${board.boardId}, revision ${board.revision}, snapshot ${board.snapshotId}. ${board.query.repository}, ` +
     `${scopeText(board.scope)}. ${board.totals.commits} recorded non-merge commits. ` +
     `${board.totals.unknownLineCommits} commits have unknown line counts. ${board.initialView ? `Opening ${board.initialView}. ` : ""}${board.coverage.note}` +
-    (board.refresh ? ` ${board.refresh.message} Git repositories checked ${board.refresh.git.completedRepositories}/${board.refresh.git.totalRepositories}.` : "");
+    (board.refresh ? ` ${board.refresh.message} Git repositories checked ${board.refresh.git.completedRepositories}/${board.refresh.git.totalRepositories}.` : "") +
+    unfetchedText(board.coverage.repositories);
 }
 export function evidenceText(evidence: EvidenceResult): string {
   return `Commit evidence for board ${evidence.boardId}, snapshot ${evidence.snapshotId}. ` +
@@ -37,8 +42,8 @@ export function digestText(digest: ActivityDigest): string {
   if (digest.query.compare && totals.previousCommits === null && digest.collectedAt) lines.push("The previous period is not fully collected, so no comparison is given.");
   const stale = digest.coverage.repositories.filter(repo => repo.fetchedAt).sort((a, b) => a.fetchedAt!.localeCompare(b.fetchedAt!))[0];
   if (stale) lines.push(`Oldest recorded fetch: ${stale.repository} at ${stale.fetchedAt}.`);
-  const unfetched = digest.coverage.repositories.filter(repo => repo.fetchFailed).map(repo => repo.repository);
-  if (unfetched.length) lines.push(`Could not be fetched at the last refresh, so these show their last fetched history: ${unfetched.join(", ")}.`);
+  const unfetched = unfetchedText(digest.coverage.repositories).trim();
+  if (unfetched) lines.push(unfetched);
   if (digest.highlights.length) {
     lines.push("", "Highlights:");
     for (const item of digest.highlights) lines.push(`- ${item.kind === "repository-change" ? `${item.repository} moved most` : `${item.kind === "peak" ? "Busiest" : "Largest change in"} ${digest.interval} starting ${localMoment(item.bucketStart!, digest.scope.timezone)}`}: ${item.commits} commits${change(item.commits, item.previousCommits)}`);

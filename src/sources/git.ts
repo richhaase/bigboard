@@ -16,7 +16,7 @@ function expandHome(path: string): string {
 }
 
 const REPOSITORY_ENVIRONMENT = ["GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_PREFIX", "GIT_CEILING_DIRECTORIES"];
-const UNSAFE_LOCAL_CONFIG = /^(?:core\.(?:sshcommand|askpass|gitproxy|alternaterefscommand|hookspath|fsmonitor)|credential\..*|url\..*|protocol\..*|http\..*|ssh\..*|remote\..*\.(?:uploadpack|proxy|vcs)|fetch\.bundleuri)$/;
+const UNSAFE_LOCAL_CONFIG = /^(?:core\.(?:sshcommand|askpass|gitproxy|alternaterefscommand)|credential\..*|url\..*|protocol\..*|http\..*|ssh\..*|remote\..*\.(?:uploadpack|proxy|vcs)|fetch\.bundleuri)$/;
 
 function gitEnvironment(extra: Record<string, string>): NodeJS.ProcessEnv {
   const environment: NodeJS.ProcessEnv = { ...process.env };

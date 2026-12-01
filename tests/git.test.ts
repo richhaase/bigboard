@@ -310,6 +310,11 @@ test("a clone's own configuration and hooks cannot run commands or redirect the 
   await repo.git(["remote", "set-url", "origin", "http://github.com/sample/source.git"]);
   assert.equal(await fetchRepository(source), false, "plain http remote");
   await repo.git(["remote", "set-url", "origin", "git@github.com:sample/source.git"]);
+  await mkdir(join(repo.directory, "planted"));
+  await writeFile(join(repo.directory, "planted", "reference-transaction"), `#!/bin/sh\necho ran >> "${marker}"\n`);
+  await chmod(join(repo.directory, "planted", "reference-transaction"), 0o755);
+  await repo.git(["config", "core.hooksPath", join(repo.directory, "planted")]);
+  await repo.git(["config", "core.fsmonitor", intruder]);
   process.env.GIT_ASKPASS = intruder;
   process.env.SSH_ASKPASS = intruder;
   const other = await fixture(t);

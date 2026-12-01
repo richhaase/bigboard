@@ -19,7 +19,8 @@ previous period, repositories with recent commit subjects, contributors and
 which are new, most-changed areas, and highlights. Report its collection time.
 Treat the collection as too old when the user asks for current activity and it
 is older than the period's interval: an hour for one day, a day through 30
-days, a week beyond. Then call `refresh_sources` and summarize again.
+days, a week beyond. Then call `refresh_sources` and summarize again. The
+summary names clones whose last fetch failed.
 `refresh_sources` waits for a collection that is already running instead of
 starting another, so one call is enough. Open a board only when the user wants
 to see or explore the chart.
@@ -38,20 +39,37 @@ does not switch tabs. Keep the existing panel for follow-up questions.
 
 Use `list_sources` for shared clone selection. `open_board` fetches the
 default branch of each clone not fetched in the last five minutes, then
-collects the clones that changed before it returns, so a board opens current
-without a separate refresh. That can take up to 45 seconds. It starts
+collects the clones that changed before it returns, so a board usually opens
+current without a separate refresh. That can take about 45 seconds. It starts
 a background collection when nothing is collected or the collection is over
-six hours old; `read_board` shows its progress. Call `refresh_sources` when fresh
-history is requested, allowing up to 150 seconds. It joins a collection already
-running for the current sources and returns `joined: true`. It fetches each
-clone's default branch into its remote-tracking ref first and lists clones it
-could not fetch in `notFetched`. Fetching never prompts and changes no local
-branch, working tree, index, or Git config; `list_sources` shows `fetch: false`
-when the user has turned it off. Report coverage and collection time. Coverage
-lists when each clone last recorded a fetch and marks a failed fetch; say so
-when a failed or old fetch makes recent counts unreliable.
+six hours old; `read_board` shows its progress.
 
-Use `read_board`, then `query_evidence` with the history board's `snapshotId`.
+Opening does not fetch or collect when the server runs with
+`BIGBOARD_AUTO_REFRESH=0`, or within ten minutes of a refresh that failed or
+was cancelled, and it does not fetch when fetching is off. So check before
+calling a board current: `collectedAt` is the collection time, and each entry
+in `coverage.repositories` has `fetchedAt`, the last recorded fetch, and
+`fetchFailed: true` when the last fetch did not succeed. Say so when a failed
+fetch, or one more than seven days old, makes recent counts unreliable.
+
+Call `refresh_sources` when fresh history is requested, allowing up to 150
+seconds. A refresh it starts fetches every clone's default branch into its
+remote-tracking ref first and lists clones it could not fetch in
+`notFetched`. When it joins a collection already running for the current
+sources it returns `joined: true`, and the result reflects whatever that
+collection fetched. Fetching never prompts and changes no local branch,
+working tree, index, or Git config. `list_sources` shows `fetch: false` when
+the user has turned fetching off; `BIGBOARD_FETCH=0` in the server environment
+also turns it off and is not shown there, so an empty `notFetched` does not
+prove a fetch happened. Report coverage and collection time.
+
+Periods are calendar days in the time zone of the machine BigBoard runs on,
+named in `scope.timezone`: a period ends at the last collection time and is the day of
+that collection so far plus the N-1 days before it, and weeks run Sunday to
+Saturday. Timestamps in results are
+UTC instants; give dates to the user in that time zone.
+
+Use `read_board`, then `query_evidence` with the board's `snapshotId`.
 For Activity, pass the selected `bucket_start` when present. For People, use
 `query_people` to list contributors, with `sort: lines` to rank by lines added
 plus removed instead of commits, and pass the selected `person_id` to
@@ -65,8 +83,8 @@ changed, reread the board and reselect before attributing records. Follow `nextC
 with the same snapshot and filters to inspect more evidence.
 
 Panel context has `metric: lines` when the chart or the People ranking uses
-lines changed instead of commits. Panel context can include `summary` with totals, leading repositories, people,
-and highlights. Use it to describe the current view, and retrieve evidence before
+lines changed instead of commits. Panel context can include `summary` with totals, leading repositories,
+highlights, and, in the People view, people. Use it to describe the current view, and retrieve evidence before
 explaining causes.
 
 When context has `unsaved: true`, the panel is using embedded history and its

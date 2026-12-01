@@ -10,7 +10,8 @@ Commands:
   people     Contributors ranked by commits, or by lines changed with --lines.
              --days <1|7|14|30|90|180> (default 7), --repo <id>, --lines, --json
   sources    Configured clones and when each last recorded a fetch. --json
-  refresh    Collect Git history from the configured clones now. --json
+  refresh    Fetch each clone's default branch, then collect Git history.
+             BIGBOARD_FETCH=0 skips the fetch. --json
   mcp        Run the BigBoard MCP server over stdio.
   install    Link BigBoard's skills into each harness and register the MCP
              server with each one. Safe to run again. --json
