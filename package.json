@@ -1,6 +1,6 @@
 {
   "name": "bigboard",
-  "version": "4.0.1",
+  "version": "4.0.2",
   "description": "Commit activity and contributors across your repositories, as an in-chat MCP board and terminal commands.",
   "license": "MIT",
   "repository": {
