@@ -4,7 +4,8 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
-import { BoardError, BoardStore } from "../src/core";
+import { BoardError, BoardStore, SCHEMA_VERSION } from "../src/core";
+import { describeError } from "../src/errors";
 import type { ActivityRecord, ConfiguredRepository, GitCollectionResult, RefreshProgress } from "../src/shared";
 
 const DAY = 86_400_000;
@@ -377,7 +378,8 @@ test("superseded refresh callbacks cannot replace newer progress or source setti
   await entered.promise;
   const firstId = (await store.read(board.boardId)).refresh!.id;
   data.delayGit(async () => {});
-  const another = open();
+  const another = new BoardStore(store.directory, { ...data.dependencies, now: () => new Date(NOW.getTime() + 180_000) });
+  t.after(() => another.close());
   await another.refresh();
   const current = await another.read(board.boardId);
   assert.notEqual(current.refresh?.id, firstId);
@@ -698,4 +700,88 @@ test("an unsaved view gives the same people, areas and evidence as a saved board
   await assert.rejects(store.read(view.board.boardId), code("board_not_found"));
   assert.throws(() => store.view({ days: 7, repository: "example/missing", compare: false }), code("repository_not_configured"));
   assert.throws(() => store.view({ days: 3 as 7, repository: "all", compare: false }), code("invalid_query"));
+});
+
+test("a refresh in a second process joins the one already collecting instead of superseding it", async t => {
+  const { store, data, open } = await installation(t);
+  await store.configure(undefined, true, 0);
+  const entered = deferred(), gate = deferred();
+  data.delayGit(async () => { entered.resolve(); await gate.promise; });
+  const first = store.refresh();
+  await entered.promise;
+  const other = open();
+  const heard: string[] = [];
+  const second = other.refresh(undefined, progress => { heard.push(progress.status); });
+  const third = other.refresh();
+  await new Promise(resolve => setTimeout(resolve, 50));
+  assert.equal(other.refreshIfStale(), false);
+  gate.resolve();
+  const [original, joined, alsoJoined] = await Promise.all([first, second, third]);
+  assert.equal(original.joined, undefined);
+  assert.deepEqual([joined.joined, alsoJoined.joined], [true, true]);
+  assert.deepEqual({ ...joined, joined: undefined }, { ...original, joined: undefined });
+  assert.equal(data.calls.git, 2);
+  assert.deepEqual([heard[0], heard.at(-1)], ["running", "complete"]);
+  const board = await other.open();
+  assert.equal(board.refresh?.status, "complete");
+  assert.equal(board.collectedAt, original.collectedAt);
+});
+
+test("joining a refresh that another process cancels fails with a clear message and keeps earlier evidence", async t => {
+  const { store, data, open } = await installation(t);
+  await store.configure([repos[0].path], false, 0);
+  const earlier = await store.refresh();
+  const entered = deferred(), gate = deferred();
+  data.delayGit(async () => { entered.resolve(); await gate.promise; });
+  const abort = new AbortController();
+  const cancelled = assert.rejects(store.refresh(abort.signal), code("refresh_cancelled"));
+  await entered.promise;
+  const other = open();
+  const joined = assert.rejects(other.refresh(), (error: unknown) => code("refresh_failed")(error) && /another BigBoard process did not finish\. Source refresh was cancelled/.test((error as Error).message));
+  const waiting = new AbortController();
+  const impatient = assert.rejects(open().refresh(waiting.signal), (error: unknown) => code("refresh_cancelled")(error) && /Stopped waiting/.test((error as Error).message));
+  waiting.abort();
+  await impatient;
+  abort.abort();
+  gate.resolve();
+  await Promise.all([cancelled, joined]);
+  assert.equal(data.calls.git, 2);
+  assert.equal((await other.open()).collectedAt, earlier.collectedAt);
+});
+
+test("the store records its schema version and a copy that is too old stops without changing it", async t => {
+  const { directory, store, open } = await installation(t);
+  await store.configure([repos[0].path], false, 0);
+  assert.equal(store.schemaVersion(), SCHEMA_VERSION);
+  store.close();
+  const database = new DatabaseSync(join(directory, "boards.sqlite"));
+  t.after(() => database.close());
+  database.exec("PRAGMA user_version = 0");
+  assert.equal(open().sources().revision, 1);
+  assert.equal(Number(database.prepare("PRAGMA user_version").get()!.user_version), SCHEMA_VERSION);
+  database.exec(`PRAGMA user_version = ${SCHEMA_VERSION + 1}`);
+  const before = database.prepare("SELECT revision,generation,configuration FROM workspace").get();
+  const older = open();
+  for (const attempt of [() => older.sources(), () => older.refresh(), () => older.open(), () => older.digest(7, "all", true)]) {
+    await assert.rejects(async () => attempt(), (error: unknown) => code("store_version")(error) && /newer BigBoard.*Update this copy/.test((error as Error).message));
+  }
+  assert.deepEqual(database.prepare("SELECT revision,generation,configuration FROM workspace").get(), before);
+  assert.equal(Number(database.prepare("PRAGMA user_version").get()!.user_version), SCHEMA_VERSION + 1);
+});
+
+test("a store another process is writing is reported as busy instead of as a source problem", async t => {
+  const { directory, store, open } = await installation(t);
+  await store.configure([repos[0].path], false, 0);
+  const writer = new DatabaseSync(join(directory, "boards.sqlite"));
+  t.after(() => writer.close());
+  writer.exec("BEGIN EXCLUSIVE");
+  for (const attempt of [() => store.sources(), () => open().sources(), () => store.refresh()]) {
+    let failure: unknown;
+    try { await attempt(); } catch (error) { failure = error; }
+    assert.equal(describeError(failure).code, "store_busy");
+    assert.match(describeError(failure).message, /Another BigBoard process is writing/);
+  }
+  writer.exec("ROLLBACK");
+  assert.equal(store.sources().revision, 1);
+  assert.equal((await store.refresh()).complete, true);
 });

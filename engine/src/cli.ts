@@ -1,5 +1,6 @@
 import { parseArgs } from "node:util";
-import { BoardError, BoardStore } from "./core";
+import { BoardStore } from "./core";
+import { describeError } from "./errors";
 import { digestText, peopleListText, refreshText, sourcesText } from "./format";
 
 export const COMMANDS = ["summary", "people", "sources", "refresh"] as const;
@@ -65,8 +66,7 @@ export async function runCommand(command: Command, args: string[]): Promise<void
       process.exitCode = 2;
       return;
     }
-    const code = error instanceof BoardError ? error.code : "source_error";
-    const message = error instanceof BoardError ? error.message : "BigBoard could not complete the operation. Check the configured clone paths and Git availability, then retry.";
+    const { code, message } = describeError(error);
     if (json) process.stdout.write(`${JSON.stringify({ error: { code, message } }, null, 2)}\n`);
     else process.stderr.write(`bigboard ${command}: ${message}\n`);
     process.exitCode = 1;

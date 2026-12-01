@@ -2,7 +2,8 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
 import { z } from "zod";
-import { BoardError, BoardStore } from "./core";
+import { BoardStore } from "./core";
+import { describeError } from "./errors";
 import { embedPanelData } from "./panel-data";
 import { boardText, digestText, evidenceText, peopleText } from "./format";
 import { APP_VERSION, AUTO_REFRESH_HOURS, BOARD_RESOURCE_URI, COLLECTION_DAYS, PERIOD_DAYS } from "./shared";
@@ -15,8 +16,7 @@ async function result<T extends object>(operation: () => Promise<T>, format: (va
     const value = await operation();
     return { content: [{ type: "text", text: format(value) }], structuredContent: value as Record<string, unknown> };
   } catch (error) {
-    const code = error instanceof BoardError ? error.code : "source_error";
-    const message = error instanceof BoardError ? error.message : "BigBoard could not complete the operation. Check the configured clone paths and Git availability, then retry.";
+    const { code, message } = describeError(error);
     return { isError: true, content: [{ type: "text", text: message }], structuredContent: { error: { code, message } } };
   }
 }
@@ -73,7 +73,7 @@ export function createBigboardServer(html: string, store: BoardStore): McpServer
     inputSchema: { paths: z.array(z.string().min(1)).max(100).optional(), add_paths: z.array(z.string().min(1)).max(100).optional(), remove: z.array(z.string().min(1)).max(100).optional(), import_native: z.boolean().optional(), expected_revision: z.number().int().nonnegative().optional() }, annotations: { ...annotations, readOnlyHint: false },
   }, ({ paths,add_paths,remove,import_native,expected_revision }) => result(() => store.configure(paths,import_native === true,expected_revision,{ ...(add_paths === undefined ? {} : { add: add_paths }), ...(remove === undefined ? {} : { remove }) })));
   server.registerTool("refresh_sources", {
-    title: "Refresh BigBoard sources", description: `Collect ${COLLECTION_DAYS} days of Git history by author date from the configured clones' local remote-tracking default branches. Saves the collection time and coverage. May take up to 150 seconds. If this server is already collecting the current sources, waits for that collection and returns its result with joined:true instead of starting another. Use read_board or request MCP progress notifications to track the refresh.`,
+    title: "Refresh BigBoard sources", description: `Collect ${COLLECTION_DAYS} days of Git history by author date from the configured clones' local remote-tracking default branches. Saves the collection time and coverage. May take up to 150 seconds. If this server or another BigBoard process is already collecting the current sources, waits for that collection and returns its result with joined:true instead of starting another. Use read_board or request MCP progress notifications to track the refresh.`,
     inputSchema: {}, annotations: { ...annotations, readOnlyHint: false }, _meta: { ui: { visibility: ["model", "app"] } },
   }, (_,extra) => {
     let lastProgress = -1;

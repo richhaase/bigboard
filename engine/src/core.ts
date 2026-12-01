@@ -5,7 +5,7 @@ import { isAbsolute, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { collectGitHistory, describeRepository, discoverRepositories, importNativeSources } from "./sources/git";
 import { projectAreas, projectCoverage, projectDigest, projectEvidence, projectPeople, projectSnapshot, snapshotIdFor, validateQuery } from "./projection";
-import { BoardError } from "./errors";
+import { BoardError, describeError } from "./errors";
 export { BoardError } from "./errors";
 import { AUTO_REFRESH_HOURS, COLLECTION_DAYS } from "./shared";
 import type { BoardMetric, ActivityDigest, AreasResult, DiscoveredRepository, BoardQuery, BoardSnapshot, BoardUnchanged, CollectedWorkspace, ConfiguredRepository, EvidenceResult, GitCollectionResult, PanelWorkspace, PeopleResult, RefreshProgress, SourceConfiguration } from "./shared";
@@ -14,6 +14,8 @@ export type { EvidenceResult } from "./shared";
 const DAY = 86_400_000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const DEFAULT_QUERY: BoardQuery = { days: 7, repository: "all", compare: false };
+export const SCHEMA_VERSION = 1;
+const SUPERSEDED = "Source settings or collected data changed while refreshing. Read the board and refresh again if needed.";
 const UNSAVED_BOARD_ID = "00000000-0000-0000-0000-000000000000";
 
 interface SavedBoard { version: 2; boardId: string; revision: number; updatedAt: string; query: BoardQuery }
@@ -44,12 +46,25 @@ export class BoardStore {
   private db(): DatabaseSync {
     if (!this.database) {
       mkdirSync(this.directory, { recursive: true, mode: 0o700 });
-      this.database = new DatabaseSync(join(this.directory, "boards.sqlite"));
-      this.database.exec("PRAGMA busy_timeout = 2000; CREATE TABLE IF NOT EXISTS boards (id TEXT PRIMARY KEY, revision INTEGER NOT NULL, state TEXT NOT NULL); CREATE TABLE IF NOT EXISTS workspace (id INTEGER PRIMARY KEY CHECK (id = 1), revision INTEGER NOT NULL, generation INTEGER NOT NULL, verification INTEGER NOT NULL DEFAULT 0, configuration TEXT NOT NULL, collection TEXT)");
-      this.database.exec("CREATE TABLE IF NOT EXISTS refresh_progress (slot INTEGER PRIMARY KEY CHECK (slot = 1), run_id TEXT NOT NULL, configuration_revision INTEGER NOT NULL, verification INTEGER NOT NULL, state TEXT NOT NULL)");
-      this.database.prepare("INSERT OR IGNORE INTO workspace (id,revision,generation,configuration) VALUES (1,0,0,?)").run(JSON.stringify({ revision: 0, repositories: [] }));
+      const database = new DatabaseSync(join(this.directory, "boards.sqlite"));
+      try {
+        database.exec("PRAGMA busy_timeout = 2000");
+        const version = Number(database.prepare("PRAGMA user_version").get()!.user_version);
+        if (version > SCHEMA_VERSION) throw new BoardError("store_version", `This BigBoard store uses schema ${version}, written by a newer BigBoard. This copy reads up to schema ${SCHEMA_VERSION}. Update this copy of BigBoard; the store was left unchanged.`);
+        if (version < SCHEMA_VERSION) database.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
+        this.prepare(database);
+      } catch (error) { database.close(); throw error; }
+      this.database = database;
     }
     return this.database;
+  }
+  private prepare(database: DatabaseSync): void {
+    database.exec("CREATE TABLE IF NOT EXISTS boards (id TEXT PRIMARY KEY, revision INTEGER NOT NULL, state TEXT NOT NULL); CREATE TABLE IF NOT EXISTS workspace (id INTEGER PRIMARY KEY CHECK (id = 1), revision INTEGER NOT NULL, generation INTEGER NOT NULL, verification INTEGER NOT NULL DEFAULT 0, configuration TEXT NOT NULL, collection TEXT)");
+    database.exec("CREATE TABLE IF NOT EXISTS refresh_progress (slot INTEGER PRIMARY KEY CHECK (slot = 1), run_id TEXT NOT NULL, configuration_revision INTEGER NOT NULL, verification INTEGER NOT NULL, state TEXT NOT NULL)");
+    database.prepare("INSERT OR IGNORE INTO workspace (id,revision,generation,configuration) VALUES (1,0,0,?)").run(JSON.stringify({ revision: 0, repositories: [] }));
+  }
+  schemaVersion(): number {
+    return Number(this.db().prepare("PRAGMA user_version").get()!.user_version);
   }
   sources(): SourceConfiguration {
     const row = this.db().prepare("SELECT configuration FROM workspace WHERE id = 1").get()!;
@@ -133,7 +148,16 @@ export class BoardStore {
     const until = this.deps.now().toISOString();
     const progress: RefreshProgress = { id: randomUUID(), status: "running", startedAt: until, updatedAt: until, finishedAt: null, git: { completedRepositories: 0, totalRepositories: configuration.repositories.length }, message: "Collecting Git history." };
     let refreshEpoch: number;
+    let elsewhere: string | null = null;
     this.db().exec("BEGIN IMMEDIATE");
+    try {
+      const other = this.db().prepare("SELECT refresh_progress.run_id,refresh_progress.state FROM refresh_progress JOIN workspace ON workspace.id=1 AND refresh_progress.configuration_revision=workspace.revision AND refresh_progress.verification=workspace.verification WHERE refresh_progress.slot=1 AND workspace.revision=?").get(configuration.revision);
+      if (other && this.progress(other.state)?.status === "running") elsewhere = String(other.run_id);
+    } catch (error) { this.db().exec("ROLLBACK"); throw error; }
+    if (elsewhere) {
+      this.db().exec("ROLLBACK");
+      return this.follow(elsewhere, configuration, run, signal);
+    }
     try {
       const started = this.db().prepare("UPDATE workspace SET verification=verification+1 WHERE id=1 AND revision=? RETURNING verification").get(configuration.revision);
       if (!started) throw new BoardError("configuration_conflict", "Source settings changed. Read the settings and retry refresh.");
@@ -181,15 +205,44 @@ export class BoardStore {
       const collection: CollectedWorkspace = { id: randomUUID(), configRevision: configuration.revision, generatedAt: this.deps.now().toISOString(), since, until, git: git.sort((a,b) => a.repository.id.localeCompare(b.repository.id)) };
       const result = this.db().prepare("UPDATE workspace SET collection=?,generation=generation+1 WHERE id=1 AND revision=? AND verification=?")
         .run(JSON.stringify(collection), configuration.revision, refreshEpoch);
-      if (Number(result.changes) !== 1) throw new BoardError("refresh_superseded", "Source settings or collected data changed while refreshing. Read the board and refresh again if needed.");
-      const coverage = projectCoverage(configuration.repositories, collection);
-      const complete = coverage.every(repo => repo.historyComplete && repo.linesComplete);
-      finishProgress("complete", complete ? "Sources refreshed." : "Sources refreshed with coverage gaps. Check source coverage for details.");
-      return { collectionId: collection.id, collectedAt: collection.generatedAt, configurationRevision: configuration.revision, repositoryCount: configuration.repositories.length, complete, note: complete ? "Git history collection completed." : "Collection completed with coverage gaps; inspect the board's repository coverage." };
+      if (Number(result.changes) !== 1) throw new BoardError("refresh_superseded", SUPERSEDED);
+      const outcome = this.outcome(configuration, collection);
+      finishProgress("complete", outcome.complete ? "Sources refreshed." : "Sources refreshed with coverage gaps. Check source coverage for details.");
+      return outcome;
     } catch (error) {
       finishProgress(signal?.aborted ? "cancelled" : "failed", error instanceof BoardError && error.code === "refresh_superseded" ? "Refresh was superseded by newer source settings or another refresh." : signal?.aborted ? "Source refresh was cancelled. Previous Git evidence remains available." : boundedSignal.aborted ? "Source refresh timed out. Previous Git evidence remains available." : "Source refresh could not finish. Check source coverage and retry.");
       if (error instanceof BoardError) throw error;
+      const described = describeError(error);
+      if (described.code === "store_busy") throw new BoardError(described.code, described.message);
       throw new BoardError("refresh_cancelled", "Source refresh was cancelled or timed out. Previous Git evidence remains available.");
+    }
+  }
+  private outcome(configuration: SourceConfiguration, collection: CollectedWorkspace): RefreshResult {
+    const complete = projectCoverage(configuration.repositories, collection).every(repo => repo.historyComplete && repo.linesComplete);
+    return { collectionId: collection.id, collectedAt: collection.generatedAt, configurationRevision: configuration.revision, repositoryCount: configuration.repositories.length, complete, note: complete ? "Git history collection completed." : "Collection completed with coverage gaps; inspect the board's repository coverage." };
+  }
+  private async follow(runId: string, configuration: SourceConfiguration, run: RefreshRun, signal?: AbortSignal): Promise<RefreshResult> {
+    let heard = "";
+    for (;;) {
+      const row = this.db().prepare("SELECT state FROM refresh_progress WHERE slot=1 AND run_id=?").get(runId);
+      const progress = row ? this.progress(row.state) : null;
+      if (!progress) throw new BoardError("refresh_superseded", SUPERSEDED);
+      const state = `${progress.status}:${progress.git.completedRepositories}`;
+      if (state !== heard) {
+        heard = state;
+        for (const listener of run.listeners) {
+          try { listener({ ...progress, git: { ...progress.git } }); }
+          catch {}
+        }
+      }
+      if (progress.status === "complete") {
+        const workspace = this.workspace();
+        if (!workspace.collection || workspace.configuration.revision !== configuration.revision) throw new BoardError("refresh_superseded", SUPERSEDED);
+        return { ...this.outcome(configuration, workspace.collection), joined: true };
+      }
+      if (progress.status !== "running") throw new BoardError("refresh_failed", `A refresh running in another BigBoard process did not finish. ${progress.message}`);
+      if (signal?.aborted) throw new BoardError("refresh_cancelled", "Stopped waiting for a refresh running in another BigBoard process. That refresh continues.");
+      await new Promise(resolve => setTimeout(resolve, 200));
     }
   }
   private progress(state: unknown): RefreshProgress | null {
