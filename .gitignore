@@ -22,14 +22,4 @@ dist/
 # Editor
 .claude/settings.local.json
 
-# Swift and Xcode build products
-/.build/
-/build/
-/.swiftpm/
-
-/Config/Development.local.xcconfig
-
-xcuserdata/
-*.xcuserstate
-
-/engine/node_modules/
+/node_modules/
