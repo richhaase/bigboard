@@ -1,16 +1,20 @@
+import { localMoment, zoneLabel } from "./calendar";
 import type { RefreshResult } from "./core";
 import type { ActivityDigest, BoardMetric, BoardSnapshot, EvidenceResult, PeopleResult, SourceConfiguration } from "./shared";
 
+function scopeText(scope: BoardSnapshot["scope"]): string {
+  return `${localMoment(scope.since, scope.timezone)} to ${localMoment(scope.until, scope.timezone)} ${zoneLabel(scope.until, scope.timezone)} (calendar days in ${scope.timezone})`;
+}
 export function boardText(board: BoardSnapshot): string {
   return `BigBoard ${board.boardId}, revision ${board.revision}, snapshot ${board.snapshotId}. ${board.query.repository}, ` +
-    `[${board.scope.since}, ${board.scope.until}) UTC. ${board.totals.commits} recorded non-merge commits. ` +
+    `${scopeText(board.scope)}. ${board.totals.commits} recorded non-merge commits. ` +
     `${board.totals.unknownLineCommits} commits have unknown line counts. ${board.initialView ? `Opening ${board.initialView}. ` : ""}${board.coverage.note}` +
     (board.refresh ? ` ${board.refresh.message} Git repositories checked ${board.refresh.git.completedRepositories}/${board.refresh.git.totalRepositories}.` : "");
 }
 export function evidenceText(evidence: EvidenceResult): string {
   return `Commit evidence for board ${evidence.boardId}, snapshot ${evidence.snapshotId}. ` +
     (evidence.selectedPersonId ? `Selected contributor ${evidence.selectedPersonId}. ` : "") +
-    (evidence.bucketStart ? `Selected interval starting ${evidence.bucketStart}. ` : "Whole board period. ") +
+    (evidence.bucketStart ? `Selected interval starting ${localMoment(evidence.bucketStart, evidence.scope.timezone)}. ` : "Whole board period. ") +
     `${evidence.records.length}/${evidence.totalRecords} commit records on this page. ` +
     `${evidence.coverage.note}\n${JSON.stringify({ records: evidence.records, nextCursor: evidence.nextCursor })}`;
 }
@@ -26,7 +30,7 @@ function change(current: number, previous: number | null | undefined): string {
 export function digestText(digest: ActivityDigest): string {
   const { totals } = digest;
   const lines = [
-    `BigBoard digest: ${digest.query.repository === "all" ? "all configured repositories" : digest.query.repository}, last ${digest.query.days} day${digest.query.days === 1 ? "" : "s"}, [${digest.scope.since}, ${digest.scope.until}) UTC.`,
+    `BigBoard digest: ${digest.query.repository === "all" ? "all configured repositories" : digest.query.repository}, last ${digest.query.days} day${digest.query.days === 1 ? "" : "s"}, ${scopeText(digest.scope)}.`,
     digest.collectedAt ? `Collected ${digest.collectedAt}. ${digest.coverage.note}` : digest.coverage.note,
     `Totals: ${totals.commits} non-merge commits${change(totals.commits, totals.previousCommits)}, +${totals.additions}/-${totals.deletions} lines${totals.unknownLineCommits ? ` (${totals.unknownLineCommits} commits have unknown line counts)` : ""}, ${digest.contributors.total} contributors${digest.contributors.new === null ? "" : `, ${digest.contributors.new} new in this period`}, ${digest.repositories.length + digest.otherRepositories} active repositories.`,
   ];
@@ -37,13 +41,13 @@ export function digestText(digest: ActivityDigest): string {
   if (unfetched.length) lines.push(`Could not be fetched at the last refresh, so these show their last fetched history: ${unfetched.join(", ")}.`);
   if (digest.highlights.length) {
     lines.push("", "Highlights:");
-    for (const item of digest.highlights) lines.push(`- ${item.kind === "repository-change" ? `${item.repository} moved most` : `${item.kind === "peak" ? "Busiest" : "Largest change in"} ${digest.interval} starting ${item.bucketStart}`}: ${item.commits} commits${change(item.commits, item.previousCommits)}`);
+    for (const item of digest.highlights) lines.push(`- ${item.kind === "repository-change" ? `${item.repository} moved most` : `${item.kind === "peak" ? "Busiest" : "Largest change in"} ${digest.interval} starting ${localMoment(item.bucketStart!, digest.scope.timezone)}`}: ${item.commits} commits${change(item.commits, item.previousCommits)}`);
   }
   if (digest.repositories.length) {
     lines.push("", "Repositories:");
     for (const repo of digest.repositories) {
       lines.push(`- ${repo.repository}: ${repo.commits} commits${change(repo.commits, repo.previousCommits)}, +${repo.additions ?? 0}/-${repo.deletions ?? 0}, ${repo.people ?? 0} contributors`);
-      for (const commit of repo.recent) lines.push(`  - ${commit.timestamp.slice(0, 10)} ${commit.sha} ${commit.contributor}: ${commit.subject}`);
+      for (const commit of repo.recent) lines.push(`  - ${localMoment(commit.timestamp, digest.scope.timezone)} ${commit.sha} ${commit.contributor}: ${commit.subject}`);
     }
     if (digest.otherRepositories) lines.push(`- and ${digest.otherRepositories} more repositories`);
   }
@@ -64,7 +68,7 @@ export function digestText(digest: ActivityDigest): string {
 export function peopleListText(people: PeopleResult, sort: BoardMetric): string {
   const { query, scope } = people;
   const lines = [
-    `BigBoard people: ${query.repository === "all" ? "all configured repositories" : query.repository}, last ${query.days} day${query.days === 1 ? "" : "s"}, [${scope.since}, ${scope.until}) UTC, ranked by ${sort === "lines" ? "lines changed" : "commits"}.`,
+    `BigBoard people: ${query.repository === "all" ? "all configured repositories" : query.repository}, last ${query.days} day${query.days === 1 ? "" : "s"}, ${scopeText(scope)}, ranked by ${sort === "lines" ? "lines changed" : "commits"}.`,
     people.coverage.note,
   ];
   if (people.people.length) lines.push("");

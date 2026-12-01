@@ -79,6 +79,7 @@ export interface CollectedWorkspace {
 
 export interface PanelWorkspace {
   trimmed?: true;
+  timezone?: string;
   generation: number;
   configuration: { revision: number; repositories: Omit<ConfiguredRepository, "path">[] };
   collection: (Omit<CollectedWorkspace, "git"> & { git: (Omit<GitCollectionResult, "repository"> & { repository: Omit<ConfiguredRepository, "path"> })[] }) | null;
@@ -126,6 +127,7 @@ export interface RepositoryCoverage {
 export interface ActivityBucket {
   start: string;
   end: string;
+  previousStart?: string | null;
   commits: number;
   additions: number;
   deletions: number;

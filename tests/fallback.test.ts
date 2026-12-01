@@ -225,7 +225,7 @@ test("the built panel stays interactive and shares its view in a host that refus
   const { document } = panel;
   await waitFor(() => document.querySelector(".local-mode") !== null, "local mode");
   assert.equal(document.querySelector('[role="alert"]'), null);
-  for (const [label, count, chart] of [["24 hours", 24, "Hourly commits"], ["30 days", 30, "Daily commits"], ["90 days", 13, "Weekly commits"], ["14 days", 14, "Daily commits"]] as const) {
+  for (const [label, count, chart] of [["24 hours", 24, "Hourly commits"], ["90 days", 14, "Weekly commits"], ["30 days", 30, "Daily commits"], ["14 days", 14, "Daily commits"]] as const) {
     panel.click(label);
     await waitFor(() => document.querySelectorAll(".day-column").length === count, label);
     assert.ok(document.querySelector(`[aria-label="${chart}"]`));

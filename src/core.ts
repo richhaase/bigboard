@@ -5,6 +5,7 @@ import { isAbsolute, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { collectGitHistory, describeRepository, discoverRepositories, fetchRepository, importNativeSources, probeRepository } from "./sources/git";
 import { projectAreas, projectCoverage, projectDigest, projectEvidence, projectPeople, projectSnapshot, snapshotIdFor, validateQuery } from "./projection";
+import { machineTimezone } from "./calendar";
 import { BoardError, describeError } from "./errors";
 export { BoardError } from "./errors";
 import { AUTO_REFRESH_HOURS, COLLECTION_DAYS, FETCH_INTERVAL_MINUTES, OPEN_WAIT_SECONDS } from "./shared";
@@ -27,6 +28,7 @@ interface Dependencies {
   collectGitHistory?: typeof collectGitHistory;
   probeRepository?: typeof probeRepository;
   fetchRepository?: typeof fetchRepository;
+  timezone?: () => string;
 }
 type Probes = Map<string, Awaited<ReturnType<typeof probeRepository>> & { fetchFailed?: boolean }>;
 type ProgressListener = (progress: RefreshProgress) => void;
@@ -45,7 +47,7 @@ export class BoardStore {
   private deps: Required<Dependencies>;
 
   constructor(public readonly directory = stateDirectory(), dependencies: Dependencies = {}) {
-    this.deps = { now: () => new Date(), describeRepository, importNativeSources, discoverRepositories, collectGitHistory, probeRepository, fetchRepository, ...dependencies };
+    this.deps = { now: () => new Date(), describeRepository, importNativeSources, discoverRepositories, collectGitHistory, probeRepository, fetchRepository, timezone: machineTimezone, ...dependencies };
   }
   private db(): DatabaseSync {
     if (!this.database) {
@@ -327,6 +329,7 @@ export class BoardStore {
     try {
       return {
         generation: Number(row.generation),
+        timezone: this.deps.timezone(),
         configuration: JSON.parse(String(row.configuration)) as SourceConfiguration,
         collection: row.collection === null ? null : JSON.parse(String(row.collection)) as CollectedWorkspace,
         refresh: this.progress(row.refresh),
@@ -353,10 +356,10 @@ export class BoardStore {
     return projectSnapshot(saved, workspace);
   }
   panelWorkspace(): PanelWorkspace {
-    const { generation, configuration, collection } = this.workspace();
+    const { generation, timezone, configuration, collection } = this.workspace();
     const withoutPath = ({ id, remote, defaultBranch }: ConfiguredRepository) => ({ id, remote, defaultBranch });
     return {
-      generation,
+      generation, timezone,
       configuration: { revision: configuration.revision, repositories: configuration.repositories.map(withoutPath) },
       collection: collection && { ...collection, git: collection.git.map(git => ({ ...git, repository: withoutPath(git.repository), records: git.records.map(record => ({ ...record, files: [] })) })) },
     };

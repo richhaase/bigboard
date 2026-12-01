@@ -1,11 +1,10 @@
+import { calendarEdges, edgeIndex, intervalFor, periodFor, previousEdge, resolveTimezone, type Edge } from "./calendar";
 import { BoardError } from "./errors";
 import { MAX_EVIDENCE_FILES, PERIOD_DAYS } from "./shared";
-import type { BoardMetric, ActivityDigest, ActivityRecord, AreaTotal, AreasResult, BoardHighlight, BucketInterval, BoardQuery, BoardSnapshot, EvidenceResult, PanelWorkspace, PeopleResult, PersonSummary, RefreshProgress, RepositoryCoverage, RepositoryTotal } from "./shared";
+import type { BoardMetric, ActivityDigest, ActivityRecord, AreaTotal, AreasResult, BoardHighlight, BoardQuery, BoardSnapshot, EvidenceResult, PanelWorkspace, PeopleResult, PersonSummary, RefreshProgress, RepositoryCoverage, RepositoryTotal } from "./shared";
 
-const DAY = 86_400_000;
 const PAGE_SIZE = 25;
 const MAX_BUCKET_RECORDS = 420;
-const INTERVALS: Record<BucketInterval, number> = { hour: DAY / 24, day: DAY, week: 7 * DAY };
 
 export interface ProjectedBoard { boardId: string; revision: number; updatedAt: string; query: BoardQuery }
 export interface ProjectedWorkspace extends PanelWorkspace { refresh: RefreshProgress | null }
@@ -68,43 +67,22 @@ export function projectCoverage(repositories: PanelWorkspace["configuration"]["r
 
 function periods(query: BoardQuery, workspace: PanelWorkspace, fallbackUntil: string) {
   const { collection, configuration } = workspace;
-  const until = collection?.until ?? fallbackUntil;
-  const since = new Date(Date.parse(until) - query.days * DAY).toISOString();
-  const previousSince = new Date(Date.parse(since) - query.days * DAY).toISOString();
+  const timezone = resolveTimezone(workspace.timezone);
+  const { since, until, previousSince, previousUntil } = periodFor(query.days, collection?.until ?? fallbackUntil, timezone);
   const repositories = configuration.repositories.filter(repo => query.repository === "all" || repo.id === query.repository);
   const ids = new Set(repositories.map(repo => repo.id));
   const coverage = projectCoverage(repositories, collection);
   const records = (collection?.git ?? []).filter(value => ids.has(value.repository.id)).flatMap(value => value.records);
   const current = records.filter(record => record.timestamp >= since && record.timestamp < until);
   const priorCovered = Boolean(collection && collection.since <= previousSince && repositories.length && coverage.every(repo => repo.historyComplete));
-  const previous = query.compare && priorCovered ? records.filter(record => record.timestamp >= previousSince && record.timestamp < since) : null;
+  const previous = query.compare && priorCovered ? records.filter(record => record.timestamp >= previousSince && record.timestamp < previousUntil) : null;
   const before = records.filter(record => record.timestamp < since);
-  return { since, until, repositories, coverage, current, previous, before, priorCovered };
+  return { since, until, timezone, repositories, coverage, current, previous, before, priorCovered };
 }
 
-function intervalFor(days: number): BucketInterval {
-  return days === 1 ? "hour" : days <= 30 ? "day" : "week";
-}
+type Edges = Edge[];
 
-function bucketEdges(since: string, until: string, interval: BucketInterval): { start: string; end: string }[] {
-  const first = Date.parse(since);
-  const edges: { start: string; end: string }[] = [];
-  for (let end = Date.parse(until); end > first; end -= INTERVALS[interval]) {
-    edges.unshift({ start: new Date(Math.max(first, end - INTERVALS[interval])).toISOString(), end: new Date(end).toISOString() });
-  }
-  return edges;
-}
-
-type Edges = { start: string; end: string }[];
-
-function bucketIndex(edges: Edges, interval: BucketInterval, timestamp: string): number {
-  if (!edges.length) return -1;
-  const fromEnd = Math.ceil((Date.parse(edges.at(-1)!.end) - Date.parse(timestamp)) / INTERVALS[interval]) - 1;
-  const index = edges.length - 1 - fromEnd;
-  return index >= 0 && index < edges.length ? index : -1;
-}
-
-function repositoryTotals(current: ActivityRecord[], previous: ActivityRecord[] | null, edges: Edges, interval: BucketInterval): RepositoryTotal[] {
+function repositoryTotals(current: ActivityRecord[], previous: ActivityRecord[] | null, edges: Edges): RepositoryTotal[] {
   const totals = new Map<string, RepositoryTotal>();
   const people = new Map<string, Set<string>>();
   const total = (repository: string) => {
@@ -118,7 +96,7 @@ function repositoryTotals(current: ActivityRecord[], previous: ActivityRecord[] 
     value.additions! += record.additions ?? 0;
     value.deletions! += record.deletions ?? 0;
     people.get(record.repository)!.add(gitPersonId(record));
-    const index = bucketIndex(edges, interval, record.timestamp);
+    const index = edgeIndex(edges, record.timestamp);
     if (index >= 0) value.series![index] += 1;
   }
   for (const record of previous ?? []) { const value = total(record.repository); value.previousCommits = (value.previousCommits ?? 0) + 1; }
@@ -126,7 +104,7 @@ function repositoryTotals(current: ActivityRecord[], previous: ActivityRecord[] 
   return [...totals.values()].sort((a, b) => b.commits - a.commits || (b.previousCommits ?? 0) - (a.previousCommits ?? 0) || a.repository.localeCompare(b.repository));
 }
 
-function summarizePeople(query: BoardQuery, workspace: PanelWorkspace, until: string, edges: Edges, interval: BucketInterval): PersonSummary[] {
+function summarizePeople(query: BoardQuery, workspace: PanelWorkspace, until: string, edges: Edges): PersonSummary[] {
   const { current, previous, before, priorCovered } = periods(query, workspace, until);
   const people = new Map<string, PersonSummary>();
   for (const record of current) {
@@ -142,7 +120,7 @@ function summarizePeople(query: BoardQuery, workspace: PanelWorkspace, until: st
     person.additions += record.additions ?? 0;
     person.deletions += record.deletions ?? 0;
     person.unknownLineCommits += Number(record.additions === null || record.deletions === null);
-    const index = bucketIndex(edges, interval, record.timestamp);
+    const index = edgeIndex(edges, record.timestamp);
     if (index >= 0) { person.series![index] += 1; person.lineSeries![index] += (record.additions ?? 0) + (record.deletions ?? 0); }
   }
   if (previous) {
@@ -205,19 +183,18 @@ function highlights(buckets: BoardSnapshot["buckets"], repositories: RepositoryT
 
 export function projectSnapshot(board: ProjectedBoard, workspace: ProjectedWorkspace): BoardSnapshot {
   const { configuration, collection } = workspace;
-  const { since, until, repositories, coverage, current, previous, priorCovered } = periods(board.query, workspace, board.updatedAt);
+  const { since, until, timezone, repositories, coverage, current, previous, priorCovered } = periods(board.query, workspace, board.updatedAt);
   const historyStart = collection && collection.since > since ? collection.since : null;
   const complete = Boolean(collection && !historyStart && repositories.length && coverage.every(repo => repo.historyComplete && repo.linesComplete));
   const interval = intervalFor(board.query.days);
-  const edges = bucketEdges(since, until, interval);
+  const edges = calendarEdges(since, until, interval, timezone);
   const recordLimit = Math.min(30, Math.floor(MAX_BUCKET_RECORDS / edges.length));
   const buckets = edges.map(({ start, end }) => {
     const selected = current.filter(record => record.timestamp >= start && record.timestamp < end);
-    const priorStart = new Date(Date.parse(start) - board.query.days * DAY).toISOString();
-    const priorEnd = new Date(Date.parse(end) - board.query.days * DAY).toISOString();
-    const prior = previous?.filter(record => record.timestamp >= priorStart && record.timestamp < priorEnd);
+    const before = previousEdge({ start, end }, board.query.days, timezone);
+    const prior = previous?.filter(record => record.timestamp >= before.start && record.timestamp < before.end);
     return {
-      start, end, commits: selected.length,
+      start, end, previousStart: previous ? before.start : null, commits: selected.length,
       additions: selected.reduce((sum, record) => sum + (record.additions ?? 0), 0),
       deletions: selected.reduce((sum, record) => sum + (record.deletions ?? 0), 0),
       unknownLineCommits: selected.filter(record => record.additions === null || record.deletions === null).length,
@@ -230,12 +207,12 @@ export function projectSnapshot(board: ProjectedBoard, workspace: ProjectedWorks
   const note = !configuration.repositories.length ? "Configure local clone paths or import the native BigBoard selection, then refresh sources."
     : !collection ? "Refresh sources to collect Git history."
     : `Git activity uses author dates from local remote-tracking default branches. ${complete ? "Coverage is complete." : "Coverage is incomplete. Reported counts may be lower bounds."}${!historyStart ? "" : workspace.trimmed ? ` This panel holds history from ${historyStart}. Ask your agent for earlier commits.` : ` Collected history starts ${historyStart}. Refresh sources for the full period.`}`;
-  const totals = repositoryTotals(current, previous, edges, interval);
-  const people = summarizePeople(board.query, workspace, until, edges, interval);
+  const totals = repositoryTotals(current, previous, edges);
+  const people = summarizePeople(board.query, workspace, until, edges);
   return {
     refresh: workspace.refresh, boardId: board.boardId, revision: board.revision,
     snapshotId: snapshotIdFor(board.boardId, board.revision, workspace.generation),
-    updatedAt: board.updatedAt, query: board.query, scope: { since, until, timezone: "UTC" },
+    updatedAt: board.updatedAt, query: board.query, scope: { since, until, timezone },
     coverage: { source: "git", complete, note, repositories: coverage },
     configuration: { revision: configuration.revision, repositories: configuration.repositories.map(repo => repo.id), needsRefresh: !collection || collection.configRevision !== configuration.revision || Boolean(historyStart && !workspace.trimmed) },
     collectedAt: collection?.generatedAt ?? null, interval, historyStart, buckets, repositories: totals, highlights: highlights(buckets, totals, board.query),
@@ -265,7 +242,7 @@ function selection(board: BoardSnapshot, workspace: PanelWorkspace, snapshotId: 
 export function projectPeople(board: BoardSnapshot, workspace: PanelWorkspace, snapshotId: string, cursor?: string, sort: BoardMetric = "commits"): PeopleResult {
   if (sort !== "commits" && sort !== "lines") throw new BoardError("invalid_query", "Sort people by commits or lines.");
   if (board.snapshotId !== snapshotId) throw new BoardError("stale_snapshot", "The selected evidence changed. Read the board and select the current snapshot.");
-  const sorted = summarizePeople(board.query, workspace, board.scope.until, board.buckets, board.interval ?? intervalFor(board.query.days));
+  const sorted = summarizePeople(board.query, workspace, board.scope.until, board.buckets);
   if (sort === "lines") sorted.sort((a, b) => (b.additions + b.deletions) - (a.additions + a.deletions) || b.commits - a.commits || a.identity.localeCompare(b.identity) || a.id.localeCompare(b.id));
   const result = page(sorted, cursor, sort === "lines" ? ["people", snapshotId, "lines"] : ["people", snapshotId]);
   return {
@@ -284,7 +261,7 @@ export function projectDigest(query: ActivityDigest["query"], workspace: Project
   if (query.repository !== "all" && !workspace.configuration.repositories.some(repo => repo.id === query.repository)) throw new BoardError("repository_not_configured", "Choose a repository returned by list_sources.");
   const board = projectSnapshot({ boardId: "digest", revision: 0, updatedAt: now, query: query as BoardQuery }, workspace);
   const records = selection(board, workspace, board.snapshotId);
-  const people = summarizePeople(board.query, workspace, board.scope.until, board.buckets, board.interval!);
+  const people = summarizePeople(board.query, workspace, board.scope.until, board.buckets);
   const repositories = board.repositories ?? [];
   const recent = (record: ActivityRecord) => ({ sha: record.sha.slice(0, 10), subject: record.subject, contributor: record.contributor, timestamp: record.timestamp });
   return {

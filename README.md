@@ -148,11 +148,17 @@ and flags clones not fetched in seven days, so stale counts are visible. Scanned
 coverage remain visible. A commit found in two
 selected repositories counts once per repository.
 
-Periods are rolling 24 hours, 7, 14, 30, 90, or 180 days. Charts use hourly
-intervals for 24 hours, daily intervals through 30 days, and weekly intervals
-beyond, counted back in UTC from the collection time. The first weekly interval
-is partial. Comparison uses the preceding equal window, so 180 days of history
-covers comparison for every period except 180 days. When collected history starts inside the selected period,
+Periods are the last 24 hours, or 7, 14, 30, 90, or 180 calendar days in the
+time zone of the machine BigBoard runs on. A period of N days is today so far
+plus the N-1 days before it, so the last interval is always today and is
+usually partial. Charts use hourly intervals for 24 hours, daily intervals
+from midnight to midnight through 30 days, and weekly intervals starting on
+Monday beyond; the first and last weeks may be shorter. Days are 23 or 25
+hours long when clocks change. Dates and times show in that time zone, and
+the board names it. Comparison uses the same days and time of day one period
+earlier, so today so far is compared with the same part of the matching
+earlier day. 180 days of history covers comparison for every period except
+180 days. When collected history starts inside the selected period,
 the board says when it starts and reports counts as lower bounds. Git authors use the
 scanned revision's mailmap; names do not merge distinct email identities.
 Line totals use all changed files. Evidence includes the first 25 paths per

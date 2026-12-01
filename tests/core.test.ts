@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import { BoardError, BoardStore, SCHEMA_VERSION } from "../src/core";
+import { digestText } from "../src/format";
 import { describeError } from "../src/errors";
 import type { ActivityRecord, ConfiguredRepository, GitCollectionResult, RefreshProgress } from "../src/shared";
 
@@ -101,8 +102,8 @@ test("source settings use independent revisions and reads or viewing filters nev
 
 test("refresh supplies real records, exact half-open dates, comparison, and independent repository filters", async (t) => {
   const { store, data } = await installation(t);
-  const boundary = new Date(NOW.getTime() - 7 * DAY).toISOString();
-  data.setRecords([commit(repos[0].id, 1, boundary), commit(repos[0].id, 2, new Date(Date.parse(boundary) - 1).toISOString()), commit(repos[0].id, 3, NOW.toISOString())]);
+  const boundary = "2026-11-11T00:00:00.000Z";
+  data.setRecords([commit(repos[0].id, 1, boundary), commit(repos[0].id, 2, "2026-11-10T11:59:59.999Z"), commit(repos[0].id, 3, NOW.toISOString()), commit(repos[0].id, 4, "2026-11-10T12:00:00.000Z")]);
   await store.configure([repos[0].path], false, 0);
   const opened = await store.open();
   await store.refresh();
@@ -274,7 +275,7 @@ test("independent SQLite stores enforce board CAS and reset removed repository f
 
 test("People groups commits by mailmapped email within the date and repository scope", async t => {
   const { store, data } = await installation(t);
-  const since = new Date(NOW.getTime() - 7 * DAY).toISOString();
+  const since = "2026-11-11T00:00:00.000Z";
   data.setRecords([
     { ...commit(repos[0].id, 1, since), contributor: "Same Name", email: "first@example.invalid" },
     { ...commit(repos[1].id, 2, "2026-11-16T10:00:00.000Z"), contributor: "New Name", email: "first@example.invalid", additions: null, deletions: null },
@@ -481,7 +482,7 @@ test("periods use hourly, daily and weekly intervals that cover the window witho
   await store.configure(repos.map(repo => repo.path), false);
   await store.refresh();
   let board = await store.open();
-  for (const [days, interval, count] of [[1, "hour", 24], [7, "day", 7], [14, "day", 14], [30, "day", 30], [90, "week", 13]] as const) {
+  for (const [days, interval, count] of [[1, "hour", 24], [7, "day", 7], [14, "day", 14], [30, "day", 30], [90, "week", 14]] as const) {
     board = await store.update(board.boardId, board.revision, { days, compare: true });
     assert.equal(board.interval, interval);
     assert.equal(board.buckets.length, count);
@@ -1007,4 +1008,48 @@ test("a clone whose collection fails is not judged changed on every open", async
   assert.equal(await store.bringUpToDate(), false);
   assert.equal(await store.bringUpToDate(), false);
   assert.equal(data.calls.git, collections + 1);
+});
+
+test("periods are calendar days in the machine's time zone and the last interval is today so far", async t => {
+  const { data, directory } = await installation(t);
+  const denver = new BoardStore(directory, { ...data.dependencies, timezone: () => "America/Denver" });
+  t.after(() => denver.close());
+  data.setRecords([
+    commit(repos[0].id, 1, "2026-11-17T07:00:00.000Z"), commit(repos[0].id, 2, "2026-11-17T06:59:59.999Z"),
+    commit(repos[0].id, 3, "2026-11-11T07:00:00.000Z"), commit(repos[0].id, 4, "2026-11-11T06:59:59.999Z"),
+    commit(repos[0].id, 5, "2026-11-10T11:59:59.999Z"), commit(repos[0].id, 6, "2026-11-10T12:00:00.000Z"),
+  ]);
+  await denver.configure([repos[0].path], false);
+  await denver.refresh();
+  const opened = await denver.open();
+  const week = await denver.update(opened.boardId, opened.revision, { compare: true });
+  assert.deepEqual(week.scope, { since: "2026-11-11T07:00:00.000Z", until: NOW.toISOString(), timezone: "America/Denver" });
+  assert.equal(week.buckets.length, 7);
+  assert.deepEqual([week.buckets.at(-1)!.start, week.buckets.at(-1)!.end, week.buckets.at(-1)!.commits], ["2026-11-17T07:00:00.000Z", NOW.toISOString(), 1]);
+  assert.deepEqual([week.buckets.at(-2)!.end, week.buckets.at(-2)!.commits], ["2026-11-17T07:00:00.000Z", 1]);
+  assert.deepEqual([week.buckets[0].start, week.buckets[0].commits, week.buckets[0].previousStart], ["2026-11-11T07:00:00.000Z", 1, "2026-11-04T07:00:00.000Z"]);
+  assert.deepEqual([week.totals.commits, week.totals.previousCommits], [3, 1]);
+  assert.deepEqual([week.buckets.at(-1)!.previousCommits, week.buckets.at(-2)!.previousCommits], [1, 0]);
+
+  const day = await denver.update(week.boardId, week.revision, { days: 1 });
+  assert.deepEqual([day.interval, day.buckets.length, day.scope.since, day.buckets.at(-1)!.start], ["hour", 24, "2026-11-16T12:00:00.000Z", "2026-11-17T11:00:00.000Z"]);
+
+  const quarter = await denver.update(day.boardId, day.revision, { days: 90 });
+  assert.equal(quarter.scope.since, "2026-08-20T06:00:00.000Z");
+  assert.deepEqual(quarter.buckets.slice(0, 2).map(bucket => bucket.start), ["2026-08-20T06:00:00.000Z", "2026-08-24T06:00:00.000Z"]);
+  assert.deepEqual(quarter.buckets.slice(-1).map(bucket => [bucket.start, bucket.end]), [["2026-11-16T07:00:00.000Z", NOW.toISOString()]]);
+  const change = quarter.buckets.find(bucket => bucket.start === "2026-10-26T06:00:00.000Z")!;
+  assert.equal(change.end, "2026-11-02T07:00:00.000Z");
+  for (let index = 1; index < quarter.buckets.length; index += 1) assert.equal(quarter.buckets[index].start, quarter.buckets[index - 1].end);
+
+  const digest = await denver.digest(7, "all", true);
+  assert.equal(digest.scope.timezone, "America/Denver");
+  assert.match(digestText(digest), /Nov 11, 2026, 12:00 AM to Nov 17, 2026, 5:00 AM MST \(calendar days in America\/Denver\)/);
+  assert.equal(JSON.stringify(denver.panelWorkspace()).includes('"timezone":"America/Denver"'), true);
+  const kolkata = new BoardStore(directory, { ...data.dependencies, timezone: () => "Asia/Kolkata" });
+  t.after(() => kolkata.close());
+  assert.equal((await kolkata.read(week.boardId)).scope.since, "2026-08-19T18:30:00.000Z");
+  const invalid = new BoardStore(directory, { ...data.dependencies, timezone: () => "Not/AZone" });
+  t.after(() => invalid.close());
+  assert.equal((await invalid.read(week.boardId)).scope.timezone, "UTC");
 });

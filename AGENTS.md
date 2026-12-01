@@ -53,6 +53,9 @@ checklist.
   fetch when repository-level configuration sets commands, credentials,
   proxies, URL rewrites, or transports, and test each such case. Tests must not
   reach the network: use `BIGBOARD_FETCH=0`, a fake, or a local remote.
+- Periods and intervals are calendar days in the machine's time zone, computed
+  in `src/calendar.ts`; the zone travels with the workspace so the server and
+  the panel agree. Tests run with `TZ=UTC` and name another zone explicitly.
 - Keep board calculations in `src/projection.ts`, shared by the server and the
   panel's embedded-history fallback, so both produce the same results. Never
   embed clone paths or file lists in the panel page. Anything computed from

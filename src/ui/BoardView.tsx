@@ -1,5 +1,6 @@
 import { useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import { BIGBOARD_ICON_DATA_URL } from "../branding";
+import { zoneLabel } from "../calendar";
 import { PERIOD_DAYS, STALE_FETCH_DAYS, type ActivityBucket, type ActivityRecord, type BoardHighlight, type BoardSnapshot, type BucketInterval, type RefreshProgress } from "../shared";
 import type { BoardController } from "./controller";
 
@@ -35,8 +36,8 @@ function age(value: string, now = Date.now()): string {
 
 const INTERVAL_TEXT: Record<BucketInterval, { chart: string; instruction: string }> = {
   hour: { chart: "Hourly commits", instruction: "Select a one-hour interval to inspect its commits." },
-  day: { chart: "Daily commits", instruction: "Select a 24-hour interval to inspect its commits." },
-  week: { chart: "Weekly commits", instruction: "Select a seven-day interval to inspect its commits. The first interval may be shorter." },
+  day: { chart: "Daily commits", instruction: "Select a day to inspect its commits." },
+  week: { chart: "Weekly commits", instruction: "Select a week to inspect its commits. Weeks start on Monday; the first and last may be shorter." },
 };
 
 function periodLabel(days: number): string {
@@ -151,7 +152,6 @@ function ActivityChart({ board, metric, selected, onSelect }: { board: BoardSnap
   const comparing = Boolean(board.query.compare && board.totals.previousCommits !== null);
   const chartMax = Math.max(1, ...board.buckets.flatMap(bucket => [measure(bucket, metric), comparing ? priorMeasure(bucket, metric) ?? 0 : 0]));
   const deltaMax = Math.max(1, ...board.buckets.map(bucket => Math.abs(measure(bucket, metric) - (priorMeasure(bucket, metric) ?? measure(bucket, metric)))));
-  const priorStart = (value: string) => new Date(Date.parse(value) - board.query.days * DAY).toISOString();
   const short = metric === "lines" ? compact : count;
   const hovered = hover === null ? undefined : board.buckets[hover];
   const move = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
@@ -171,7 +171,7 @@ function ActivityChart({ board, metric, selected, onSelect }: { board: BoardSnap
         const prior = priorMeasure(bucket, metric);
         const isSelected = selected === bucket.start;
         return <button className={`day-column${isSelected ? " selected" : ""}`} key={bucket.start} data-bucket-start={bucket.start}
-          aria-label={`${label(bucket.start)}: ${bucket.commits} commits${bucket.previousCommits !== null ? `, ${bucket.previousCommits} in previous period (${label(priorStart(bucket.start))}), ${signed(bucket.commits - bucket.previousCommits)}` : ""}`}
+          aria-label={`${label(bucket.start)}: ${bucket.commits} commits${bucket.previousCommits !== null ? `, ${bucket.previousCommits} in previous period (${label(bucket.previousStart ?? bucket.start)}), ${signed(bucket.commits - bucket.previousCommits)}` : ""}`}
           aria-pressed={isSelected} onClick={() => onSelect(isSelected ? null : bucket.start)} onKeyDown={event => move(event, index)}
           onPointerEnter={() => setHover(index)} onMouseEnter={() => setHover(index)} onFocus={() => setHover(index)} onBlur={() => setHover(current => current === index ? null : current)}>
           <span className="column-count">{columns <= 14 || value === chartMax || isSelected ? short.format(value) : " "}</span>
@@ -190,7 +190,7 @@ function ActivityChart({ board, metric, selected, onSelect }: { board: BoardSnap
         <p className="tooltip-title">{moment(hovered.start, timezone)} – {moment(hovered.end, timezone)}</p>
         <p><strong>{count.format(hovered.commits)}</strong> {hovered.commits === 1 ? "commit" : "commits"}{comparing && hovered.previousCommits !== null && <span className="tooltip-muted"> · {signed(hovered.commits - hovered.previousCommits)} vs {count.format(hovered.previousCommits)}</span>}</p>
         <p><strong>+{count.format(hovered.additions)}</strong> added · <strong>−{count.format(hovered.deletions)}</strong> removed{hovered.unknownLineCommits > 0 && <span className="tooltip-muted"> · lower bound</span>}</p>
-        {comparing && hovered.previousCommits !== null && <p className="tooltip-muted">Previous interval began {moment(priorStart(hovered.start), timezone)}</p>}
+        {comparing && hovered.previousCommits !== null && hovered.previousStart && <p className="tooltip-muted">Previous interval began {moment(hovered.previousStart, timezone)}</p>}
       </div>}</div>
     </div>
     <p className="chart-instruction">{INTERVAL_TEXT[interval].instruction} Arrow keys move between intervals.</p>
@@ -258,7 +258,7 @@ export function BoardView({ controller }: { controller: BoardController }) {
     {state.notice && <div className="message success" role="status">{state.notice}</div>}
     <RefreshStatus progress={board?.refresh} starting={state.sourceRefreshing && (board?.refresh?.id ?? null) === state.sourceRefreshPreviousId} />
     {!board ? state.phase === "overdue" ? <div className="waiting" role="status"><h2>The board has not arrived</h2><p>This panel is connected but did not receive its board. Ask your agent to reopen it. A board that arrives late will still open here.</p><button disabled={state.busy} onClick={() => void controller.requestReopen()}>Ask to reopen</button></div> : <div className="waiting" role="status"><span className="loading-mark" /><h2>{state.phase === "connecting" ? "Connecting to your conversation" : "Waiting for the board"}</h2><p>{state.error ? "Reopen BigBoard from the conversation if the connection does not recover." : "BigBoard is fetching and collecting your repositories. Your board will appear here, usually within a minute."}</p></div> : <>
-      <div className="view-heading"><h1>{activity ? "Activity" : "People"}</h1>{hasCollection && <div className="heading-meta"><p className="date-scope">{label(board.scope.since)} – {label(board.scope.until)}<span>{timezone}</span></p><Freshness board={board} /></div>}</div>
+      <div className="view-heading"><h1>{activity ? "Activity" : "People"}</h1>{hasCollection && <div className="heading-meta"><p className="date-scope">{label(board.scope.since)} – {label(board.scope.until)}<span title={timezone}>{zoneLabel(board.scope.until, timezone)}</span></p><Freshness board={board} /></div>}</div>
       <section className="toolbar" aria-label={activity ? "Activity controls" : "People controls"}>
         <label className="repository-filter">Repository<select value={board.query.repository} disabled={state.busy || !hasSources} onChange={(event) => void controller.changeQuery({ repository: event.target.value })}><option value="all">All repositories</option>{board.configuration.repositories.map(repository => <option key={repository} value={repository}>{repository}</option>)}</select></label>
         <div className="period-control" role="group" aria-label="Date range">{PERIOD_DAYS.map(days => <button key={days} aria-pressed={board.query.days === days} disabled={state.busy || !hasSources} onClick={() => void controller.changeQuery({ days })}>{periodLabel(days)}</button>)}</div>
