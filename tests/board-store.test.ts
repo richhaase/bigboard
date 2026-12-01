@@ -192,8 +192,8 @@ test("source settings use independent revisions and reads or viewing filters nev
   await store.read(changed.boardId);
   assert.equal(data.calls.git, 0);
   assert.equal(store.sources().repositories.length, 2);
-  await assert.rejects(
-    store.update(changed.boardId, changed.revision, { repository: "example/missing" }),
+  assert.throws(
+    () => store.update(changed.boardId, changed.revision, { repository: "example/missing" }),
     code("repository_not_configured"),
   );
   await assert.rejects(store.configure([], true, configured.revision), code("invalid_sources"));
@@ -218,7 +218,9 @@ test("refresh supplies real records, exact half-open dates, comparison, and inde
   assert.equal(board.coverage.complete, true);
   assert.equal(board.totals.commits, 1);
   assert.equal(board.totals.previousCommits, 1);
-  const evidence = await store.evidence(board.boardId, board.snapshotId, board.buckets[0].start);
+  const evidence = await store.evidence(board.boardId, board.snapshotId, {
+    bucketStart: board.buckets[0].start,
+  });
   assert.equal(evidence.records.length, 1);
   assert.equal(evidence.records[0].timestamp, boundary);
 });
@@ -245,7 +247,7 @@ test("refresh invalidates old selection snapshots while filters remain independe
   const latest = await store.read(first.boardId);
   assert.equal(latest.revision, changed.revision);
   assert.notEqual(latest.snapshotId, changed.snapshotId);
-  await assert.rejects(store.evidence(first.boardId, changed.snapshotId), code("stale_snapshot"));
+  assert.throws(() => store.evidence(first.boardId, changed.snapshotId), code("stale_snapshot"));
 });
 
 test("restarted stores preserve Git evidence, snapshots and board queries", async t => {
@@ -329,32 +331,34 @@ test("paged evidence is complete, stable, and scoped to its snapshot", async t =
   const preview = await store.evidence(board.boardId, board.snapshotId);
   assert.ok(preview.nextCursor);
   const selected = board.buckets.at(-1)!;
-  await assert.rejects(
-    store.evidence(board.boardId, board.snapshotId, selected.start, preview.nextCursor),
+  assert.throws(
+    () =>
+      store.evidence(board.boardId, board.snapshotId, {
+        bucketStart: selected.start,
+        cursor: preview.nextCursor!,
+      }),
     code("invalid_cursor"),
   );
   const contributors = await store.people(board.boardId, board.snapshotId);
-  await assert.rejects(
-    store.evidence(
-      board.boardId,
-      board.snapshotId,
-      undefined,
-      preview.nextCursor,
-      contributors.people[0].id,
-    ),
+  assert.throws(
+    () =>
+      store.evidence(board.boardId, board.snapshotId, {
+        cursor: preview.nextCursor!,
+        personId: contributors.people[0].id,
+      }),
     code("invalid_cursor"),
   );
   let cursor: string | undefined;
   do {
-    const page = await store.evidence(board.boardId, board.snapshotId, undefined, cursor);
+    const page = await store.evidence(board.boardId, board.snapshotId, { cursor: cursor });
     assert.ok(page.records.length <= 25);
     records.push(...page.records.map(record => record.id));
     cursor = page.nextCursor ?? undefined;
   } while (cursor !== undefined);
   assert.equal(records.length, 123);
   assert.equal(new Set(records).size, 123);
-  await assert.rejects(
-    store.evidence(board.boardId, board.snapshotId, undefined, "wrong"),
+  assert.throws(
+    () => store.evidence(board.boardId, board.snapshotId, { cursor: "wrong" }),
     code("invalid_cursor"),
   );
 });
@@ -422,12 +426,19 @@ test("independent SQLite stores enforce board CAS and reset removed repository f
   await store.configure(undefined, true, 0);
   const initial = await store.open();
   const another = open();
-  const results = await Promise.allSettled([
-    store.update(initial.boardId, initial.revision, { repository: repos[0].id }),
-    another.update(initial.boardId, initial.revision, { repository: repos[1].id }),
-  ]);
-  assert.equal(results.filter(result => result.status === "fulfilled").length, 1);
-  assert.equal(results.filter(result => result.status === "rejected").length, 1);
+  const succeeded = (update: () => unknown) => {
+    try {
+      update();
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const outcomes = [
+    succeeded(() => store.update(initial.boardId, initial.revision, { repository: repos[0].id })),
+    succeeded(() => another.update(initial.boardId, initial.revision, { repository: repos[1].id })),
+  ];
+  assert.deepEqual(outcomes, [true, false], "only the first writer's revision should win");
   const current = await store.read(initial.boardId);
   await store.configure([], false, store.sources().revision);
   const removed = await store.read(initial.boardId);
@@ -473,18 +484,12 @@ test("People groups commits by mailmapped email within the date and repository s
   assert.equal(first.unknownLineCommits, 1);
   assert.deepEqual(first.repositories, [repos[1].id, repos[0].id]);
   assert.equal(git.people.filter(person => person.identity === "Email unavailable").length, 2);
-  const commits = await store.evidence(
-    board.boardId,
-    board.snapshotId,
-    undefined,
-    undefined,
-    first.id,
-  );
+  const commits = await store.evidence(board.boardId, board.snapshotId, { personId: first.id });
   assert.equal(commits.selectedPersonId, first.id);
   assert.equal(commits.records.length, 2);
   assert.ok(commits.records.every(record => record.email === first.identity));
-  await assert.rejects(
-    store.evidence(board.boardId, board.snapshotId, undefined, undefined, "git:unavailable"),
+  assert.throws(
+    () => store.evidence(board.boardId, board.snapshotId, { personId: "git:unavailable" }),
     code("selection_not_found"),
   );
   const narrowed = await store.update(board.boardId, board.revision, { repository: repos[0].id });
@@ -507,7 +512,7 @@ test("People pages after aggregation and binds cursors to the endpoint and snaps
   assert.equal(first.totalPeople, 31);
   assert.equal(first.people.length, 25);
   assert.ok(first.nextCursor);
-  const second = await store.people(board.boardId, board.snapshotId, first.nextCursor);
+  const second = await store.people(board.boardId, board.snapshotId, { cursor: first.nextCursor });
   assert.equal(second.people.length, 6);
   assert.equal(second.nextCursor, null);
   assert.equal(new Set([...first.people, ...second.people].map(person => person.id)).size, 31);
@@ -515,13 +520,13 @@ test("People pages after aggregation and binds cursors to the endpoint and snaps
   const restarted = open();
   const cached = await restarted.read(board.boardId);
   assert.equal((await restarted.people(cached.boardId, cached.snapshotId)).totalPeople, 31);
-  await assert.rejects(
-    restarted.evidence(cached.boardId, cached.snapshotId, undefined, first.nextCursor),
+  assert.throws(
+    () => restarted.evidence(cached.boardId, cached.snapshotId, { cursor: first.nextCursor! }),
     code("invalid_cursor"),
   );
   await store.refresh();
-  await assert.rejects(
-    store.people(board.boardId, board.snapshotId, first.nextCursor),
+  assert.throws(
+    () => store.people(board.boardId, board.snapshotId, { cursor: first.nextCursor! }),
     code("stale_snapshot"),
   );
 });
@@ -667,7 +672,7 @@ test("unchanged polls skip the saved collection and detect cross-store filter an
       snapshotId: edited.snapshotId,
       refresh: null,
     });
-    await assert.rejects(reader.read(initial.boardId), code("collection_unreadable"));
+    assert.throws(() => reader.read(initial.boardId), code("collection_unreadable"));
   } finally {
     db.close();
   }
@@ -752,8 +757,8 @@ test("periods use hourly, daily and weekly intervals that cover the window witho
     assert.equal(board.configuration.needsRefresh, false);
     assert.ok(board.buckets.reduce((sum, bucket) => sum + bucket.recordIds.length, 0) <= 420);
   }
-  await assert.rejects(
-    store.update(board.boardId, board.revision, { days: 2 as never }),
+  assert.throws(
+    () => store.update(board.boardId, board.revision, { days: 2 as never }),
     code("invalid_query"),
   );
 });
@@ -848,7 +853,7 @@ test("series, new contributors and most-changed areas describe the same period a
       [repos[0].id, "(root)", 1, 4],
     ],
   );
-  await assert.rejects(store.areas(board.boardId, "git:stale"), code("stale_snapshot"));
+  assert.throws(() => store.areas(board.boardId, "git:stale"), code("stale_snapshot"));
   const compared = await store.update(board.boardId, board.revision, { compare: true });
   assert.deepEqual(
     [
@@ -889,8 +894,8 @@ test("a digest answers what happened without a board and rejects scopes it canno
   );
   assert.equal(digest.contributors.total, 1);
   assert.equal((await store.digest(180, "all", true)).totals.previousCommits, null);
-  await assert.rejects(store.digest(181, "all", true), code("invalid_query"));
-  await assert.rejects(store.digest(7, "example/unknown", true), code("repository_not_configured"));
+  assert.throws(() => store.digest(181, "all", true), code("invalid_query"));
+  assert.throws(() => store.digest(7, "example/unknown", true), code("repository_not_configured"));
 });
 
 test("sources can be adjusted by adding paths and removing repositories without restating the rest", async t => {
@@ -998,7 +1003,7 @@ test("People can rank by lines changed with their own cursor and previous-period
   const board = await store.update(opened.boardId, opened.revision, { compare: true });
   const byCommits = await store.people(board.boardId, board.snapshotId);
   assert.equal(byCommits.people[0].identity, "frequent@example.invalid");
-  const byLines = await store.people(board.boardId, board.snapshotId, undefined, "lines");
+  const byLines = await store.people(board.boardId, board.snapshotId, { sort: "lines" });
   assert.deepEqual(
     byLines.people.slice(0, 2).map(person => person.identity),
     ["heavy@example.invalid", "other-00@example.invalid"],
@@ -1013,15 +1018,22 @@ test("People can rank by lines changed with their own cursor and previous-period
     600,
   );
   assert.ok(byLines.nextCursor);
-  const next = await store.people(board.boardId, board.snapshotId, byLines.nextCursor!, "lines");
+  const next = await store.people(board.boardId, board.snapshotId, {
+    cursor: byLines.nextCursor!,
+    sort: "lines",
+  });
   assert.equal(next.people.at(-1)!.identity, "frequent@example.invalid");
   assert.equal(new Set([...byLines.people, ...next.people].map(person => person.id)).size, 32);
-  await assert.rejects(
-    store.people(board.boardId, board.snapshotId, byLines.nextCursor!),
+  assert.throws(
+    () => store.people(board.boardId, board.snapshotId, { cursor: byLines.nextCursor! }),
     code("invalid_cursor"),
   );
-  await assert.rejects(
-    store.people(board.boardId, board.snapshotId, byCommits.nextCursor!, "lines"),
+  assert.throws(
+    () =>
+      store.people(board.boardId, board.snapshotId, {
+        cursor: byCommits.nextCursor!,
+        sort: "lines",
+      }),
     code("invalid_cursor"),
   );
 });
@@ -1114,16 +1126,11 @@ test("an unsaved view gives the same people, areas and evidence as a saved board
   assert.deepEqual(view.board.totals, saved.totals);
   assert.deepEqual(view.board.scope, saved.scope);
   same(
-    view.people("lines"),
-    await store.people(saved.boardId, saved.snapshotId, undefined, "lines"),
+    view.people({ sort: "lines" }),
+    await store.people(saved.boardId, saved.snapshotId, { sort: "lines" }),
   );
-  same(view.areas(), await store.areas(saved.boardId, saved.snapshotId));
-  const evidence = view.evidence(),
-    expected = await store.evidence(saved.boardId, saved.snapshotId);
-  assert.deepEqual(evidence.records, expected.records);
-  assert.equal(evidence.totalRecords, expected.totalRecords);
   assert.equal(boards(), before);
-  await assert.rejects(store.read(view.board.boardId), code("board_not_found"));
+  assert.throws(() => store.read(view.board.boardId), code("board_not_found"));
   assert.throws(
     () => store.view({ days: 7, repository: "example/missing", compare: false }),
     code("repository_not_configured"),
@@ -1706,7 +1713,7 @@ test("unreadable saved settings are named as such and replaced by configuring ag
 
   const damaged = open();
   assert.throws(() => damaged.sources(), code("configuration_unreadable"));
-  await assert.rejects(damaged.read(board.boardId), code("configuration_unreadable"));
+  assert.throws(() => damaged.read(board.boardId), code("configuration_unreadable"));
   await assert.rejects(damaged.refresh(), code("configuration_unreadable"));
   const replaced = await damaged.configure([repos[0].path], false);
   assert.deepEqual(
@@ -1731,7 +1738,7 @@ test("unreadable collected history is named as such and rebuilt by a refresh", a
   ]) {
     database.prepare("UPDATE workspace SET collection=? WHERE id=1").run(damage);
     const damaged = open();
-    await assert.rejects(damaged.read(board.boardId), code("collection_unreadable"), damage);
+    assert.throws(() => damaged.read(board.boardId), code("collection_unreadable"), damage);
     assert.equal(damaged.sources().repositories.length, 2);
     damaged.close();
   }

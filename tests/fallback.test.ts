@@ -143,11 +143,9 @@ for (const timezone of ["UTC", "America/Denver", "Australia/Lord_Howe", "Pacific
           assert.deepEqual(comparable(panel), comparable(server));
           let serverCursor: string | undefined, panelCursor: string | undefined;
           do {
-            const expected: PeopleResult = await store.people(
-              opened.boardId,
-              server.snapshotId,
-              serverCursor,
-            );
+            const expected: PeopleResult = await store.people(opened.boardId, server.snapshotId, {
+              cursor: serverCursor,
+            });
             const actual = structured<PeopleResult>(
               local.callTool("query_people", {
                 snapshot_id: panel.snapshotId,
@@ -168,11 +166,9 @@ for (const timezone of ["UTC", "America/Denver", "Australia/Lord_Howe", "Pacific
                 .start,
             },
           ]) {
-            const expected = await store.evidence(
-              opened.boardId,
-              server.snapshotId,
-              selection.bucket_start,
-            );
+            const expected = await store.evidence(opened.boardId, server.snapshotId, {
+              bucketStart: selection.bucket_start,
+            });
             const actual = structured<EvidenceResult>(
               local.callTool("query_evidence", { snapshot_id: panel.snapshotId, ...selection }),
             );

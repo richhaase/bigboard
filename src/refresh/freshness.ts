@@ -57,7 +57,7 @@ export class Freshness {
     });
     try {
       return await Promise.race([
-        this.refresher.refresh(undefined, undefined, probes).then(
+        (probes ? this.refresher.collectChanged(probes) : this.refresher.refresh()).then(
           () => true,
           () => false,
         ),

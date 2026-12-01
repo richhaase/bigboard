@@ -75,7 +75,15 @@ export class Refresher {
     return this.run !== null;
   }
 
-  async refresh(
+  refresh(signal?: AbortSignal, onProgress?: ProgressListener): Promise<RefreshResult> {
+    return this.start(signal, onProgress);
+  }
+
+  collectChanged(probes: Probes): Promise<RefreshResult> {
+    return this.start(undefined, undefined, probes);
+  }
+
+  private async start(
     signal?: AbortSignal,
     onProgress?: ProgressListener,
     probes?: Probes,

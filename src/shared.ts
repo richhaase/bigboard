@@ -327,6 +327,17 @@ export interface DiscoveredRepository {
 
 export const BOARD_RESOURCE_URI = "ui://bigboard/activity.html";
 
+export interface PeoplePage {
+  cursor?: string;
+  sort?: BoardMetric;
+}
+
+export interface EvidenceSelection {
+  bucketStart?: string;
+  cursor?: string;
+  personId?: string;
+}
+
 export interface ProjectedBoard {
   boardId: string;
   revision: number;

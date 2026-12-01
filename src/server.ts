@@ -24,7 +24,7 @@ import {
 const boardId = z.string().uuid();
 const annotations = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
 async function result<T extends object>(
-  operation: () => Promise<T>,
+  operation: () => T | Promise<T>,
   format: (value: T) => string = JSON.stringify,
 ): Promise<CallToolResult> {
   try {
@@ -168,7 +168,12 @@ export function createBigboardServer(html: string, store: BoardStore): McpServer
     },
     ({ board_id, snapshot_id, bucket_start, cursor, person_id }) =>
       result(
-        () => store.evidence(board_id, snapshot_id, bucket_start, cursor, person_id),
+        () =>
+          store.evidence(board_id, snapshot_id, {
+            bucketStart: bucket_start,
+            cursor,
+            personId: person_id,
+          }),
         evidenceText,
       ),
   );
@@ -188,7 +193,7 @@ export function createBigboardServer(html: string, store: BoardStore): McpServer
       _meta: { ui: { visibility: ["model", "app"] } },
     },
     ({ board_id, snapshot_id, cursor, sort }) =>
-      result(() => store.people(board_id, snapshot_id, cursor, sort), peopleText),
+      result(() => store.people(board_id, snapshot_id, { cursor, sort }), peopleText),
   );
   server.registerTool(
     "query_areas",
@@ -256,7 +261,7 @@ export function createBigboardServer(html: string, store: BoardStore): McpServer
       inputSchema: {},
       annotations,
     },
-    () => result(async () => store.sources()),
+    () => result(() => store.sources()),
   );
   server.registerTool(
     "configure_sources",

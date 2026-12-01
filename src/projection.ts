@@ -14,11 +14,12 @@ import type {
   AreasResult,
   AreaTotal,
   BoardHighlight,
-  BoardMetric,
   BoardQuery,
   BoardSnapshot,
   EvidenceResult,
+  EvidenceSelection,
   PanelWorkspace,
+  PeoplePage,
   PeopleResult,
   PersonSummary,
   ProjectedBoard,
@@ -487,8 +488,7 @@ export function projectPeople(
   board: BoardSnapshot,
   workspace: PanelWorkspace,
   snapshotId: string,
-  cursor?: string,
-  sort: BoardMetric = "commits",
+  { cursor, sort = "commits" }: PeoplePage = {},
 ): PeopleResult {
   if (sort !== "commits" && sort !== "lines")
     throw new BoardError("invalid_query", "Sort people by commits or lines.");
@@ -604,9 +604,7 @@ export function projectEvidence(
   board: BoardSnapshot,
   workspace: PanelWorkspace,
   snapshotId: string,
-  bucketStart?: string,
-  cursor?: string,
-  personId?: string,
+  { bucketStart, cursor, personId }: EvidenceSelection = {},
 ): EvidenceResult {
   const selected = selection(board, workspace, snapshotId, bucketStart);
   const records =

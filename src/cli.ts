@@ -83,8 +83,8 @@ async function execute(
   if (command === "people") {
     const sort = flags.lines ? "lines" : "commits";
     const people = store
-      .view({ days: days(flags.days) as 7, repository: flags.repo ?? "all", compare: true })
-      .people(sort);
+      .view({ days: days(flags.days), repository: flags.repo ?? "all", compare: true })
+      .people({ sort });
     return { value: people, text: renderPeople(people, sort, screen) };
   }
   if (command === "sources") {
