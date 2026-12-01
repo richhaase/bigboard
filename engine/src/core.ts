@@ -3,18 +3,18 @@ import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { collectGitHistory, describeRepository, discoverRepositories, importNativeSources, probeRepository } from "./sources/git";
+import { collectGitHistory, describeRepository, discoverRepositories, fetchRepository, importNativeSources, probeRepository } from "./sources/git";
 import { projectAreas, projectCoverage, projectDigest, projectEvidence, projectPeople, projectSnapshot, snapshotIdFor, validateQuery } from "./projection";
 import { BoardError, describeError } from "./errors";
 export { BoardError } from "./errors";
-import { AUTO_REFRESH_HOURS, COLLECTION_DAYS } from "./shared";
+import { AUTO_REFRESH_HOURS, COLLECTION_DAYS, FETCH_INTERVAL_MINUTES } from "./shared";
 import type { BoardMetric, ActivityDigest, AreasResult, DiscoveredRepository, BoardQuery, BoardSnapshot, BoardUnchanged, CollectedWorkspace, ConfiguredRepository, EvidenceResult, GitCollectionResult, PanelWorkspace, PeopleResult, RefreshProgress, SourceConfiguration } from "./shared";
 
 export type { EvidenceResult } from "./shared";
 const DAY = 86_400_000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const DEFAULT_QUERY: BoardQuery = { days: 7, repository: "all", compare: false };
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 const SUPERSEDED = "Source settings or collected data changed while refreshing. Read the board and refresh again if needed.";
 const UNSAVED_BOARD_ID = "00000000-0000-0000-0000-000000000000";
 
@@ -26,11 +26,12 @@ interface Dependencies {
   discoverRepositories?: typeof discoverRepositories;
   collectGitHistory?: typeof collectGitHistory;
   probeRepository?: typeof probeRepository;
+  fetchRepository?: typeof fetchRepository;
 }
-type Probes = Map<string, Awaited<ReturnType<typeof probeRepository>>>;
+type Probes = Map<string, Awaited<ReturnType<typeof probeRepository>> & { fetchFailed?: boolean }>;
 type ProgressListener = (progress: RefreshProgress) => void;
 interface RefreshRun { revision: number; listeners: Set<ProgressListener>; result: Promise<RefreshResult> }
-export interface RefreshResult { joined?: true; collectionId: string; collectedAt: string; configurationRevision: number; repositoryCount: number; complete: boolean; note: string }
+export interface RefreshResult { joined?: true; collectionId: string; collectedAt: string; configurationRevision: number; repositoryCount: number; complete: boolean; notFetched: string[]; note: string }
 
 export function stateDirectory(): string {
   const configuredBase = process.env.XDG_STATE_HOME;
@@ -40,10 +41,11 @@ export function stateDirectory(): string {
 export class BoardStore {
   private database?: DatabaseSync;
   private run: RefreshRun | null = null;
+  private fetchAttempts = new Map<string, number>();
   private deps: Required<Dependencies>;
 
   constructor(public readonly directory = stateDirectory(), dependencies: Dependencies = {}) {
-    this.deps = { now: () => new Date(), describeRepository, importNativeSources, discoverRepositories, collectGitHistory, probeRepository, ...dependencies };
+    this.deps = { now: () => new Date(), describeRepository, importNativeSources, discoverRepositories, collectGitHistory, probeRepository, fetchRepository, ...dependencies };
   }
   private db(): DatabaseSync {
     if (!this.database) {
@@ -82,9 +84,11 @@ export class BoardStore {
       throw new BoardError("invalid_sources", signal.aborted ? "Clone discovery timed out. Search narrower folders." : error instanceof Error ? error.message : "The folders could not be searched.");
     }
   }
-  async configure(paths: string[] | undefined, importNative: boolean, expectedRevision?: number, changes: { add?: string[]; remove?: string[] } = {}): Promise<SourceConfiguration> {
+  async configure(paths: string[] | undefined, importNative: boolean, expectedRevision?: number, changes: { add?: string[]; remove?: string[]; fetch?: boolean } = {}): Promise<SourceConfiguration> {
     const current = this.sources();
     if (expectedRevision !== undefined && expectedRevision !== current.revision) throw new BoardError("configuration_conflict", "Source settings changed. Call list_sources before updating them.");
+    const fetch = changes.fetch ?? current.fetch !== false;
+    if (changes.fetch !== undefined && !importNative && paths === undefined && changes.add === undefined && changes.remove === undefined) return this.setFetch(current, fetch);
     if (changes.add !== undefined || changes.remove !== undefined) {
       if (importNative || paths !== undefined) throw new BoardError("invalid_sources", "Use add_paths and remove on their own, without paths or import_native.");
       const removed = new Set((changes.remove ?? []).map(id => id.toLowerCase()));
@@ -110,7 +114,7 @@ export class BoardStore {
     const unique = new Map<string, ConfiguredRepository>();
     for (const repo of repositories) if (!unique.has(repo.id)) unique.set(repo.id, repo);
     if (unique.size > 100) throw new BoardError("too_many_sources", "Select at most 100 repositories per workspace.");
-    const configuration: SourceConfiguration = { revision: current.revision + 1, repositories: [...unique.values()].sort((a,b) => a.id.localeCompare(b.id)) };
+    const configuration: SourceConfiguration = { revision: current.revision + 1, repositories: [...unique.values()].sort((a,b) => a.id.localeCompare(b.id)), ...(fetch ? {} : { fetch: false }) };
     this.db().exec("BEGIN IMMEDIATE");
     try {
       const result = this.db().prepare("UPDATE workspace SET revision=?,generation=generation+1,configuration=?,collection=NULL WHERE id=1 AND revision=?")
@@ -130,6 +134,35 @@ export class BoardStore {
       this.db().exec("COMMIT");
     } catch (error) { this.db().exec("ROLLBACK"); throw error; }
     return configuration;
+  }
+  private setFetch(current: SourceConfiguration, fetch: boolean): SourceConfiguration {
+    if (fetch === (current.fetch !== false)) return current;
+    const configuration: SourceConfiguration = { revision: current.revision + 1, repositories: current.repositories, ...(fetch ? {} : { fetch: false }) };
+    this.db().exec("BEGIN IMMEDIATE");
+    try {
+      const { collection } = this.workspace();
+      const kept = collection && collection.configRevision === current.revision ? JSON.stringify({ ...collection, configRevision: configuration.revision }) : null;
+      const result = this.db().prepare("UPDATE workspace SET revision=?,generation=generation+1,configuration=?,collection=? WHERE id=1 AND revision=?")
+        .run(configuration.revision, JSON.stringify(configuration), kept, current.revision);
+      if (Number(result.changes) !== 1) throw new BoardError("configuration_conflict", "Source settings changed. Call list_sources before updating them.");
+      this.db().prepare("DELETE FROM refresh_progress WHERE slot=1").run();
+      this.db().exec("COMMIT");
+    } catch (error) { this.db().exec("ROLLBACK"); throw error; }
+    return configuration;
+  }
+  private fetches(configuration: SourceConfiguration): boolean {
+    return configuration.fetch !== false && process.env.BIGBOARD_FETCH !== "0";
+  }
+  private async fetchAll(repositories: ConfiguredRepository[], signal: AbortSignal): Promise<Set<string>> {
+    const failed = new Set<string>();
+    const queue = [...repositories];
+    await Promise.all(Array.from({ length: Math.min(6, queue.length) }, async () => {
+      for (let repo = queue.shift(); repo; repo = queue.shift()) {
+        this.fetchAttempts.set(repo.id, this.deps.now().getTime());
+        if (signal.aborted || !await this.deps.fetchRepository(repo, signal).catch(() => false)) failed.add(repo.id);
+      }
+    }));
+    return failed;
   }
   async refresh(signal?: AbortSignal, onProgress?: ProgressListener, probes?: Probes): Promise<RefreshResult> {
     const active = this.run;
@@ -192,12 +225,27 @@ export class BoardStore {
     try {
       const git: GitCollectionResult[] = [];
       const queue: ConfiguredRepository[] = [];
+      let unfetched: Set<string> | null = null;
+      if (!probes && this.fetches(configuration)) {
+        progress.message = "Fetching default branches.";
+        publishProgress();
+        unfetched = await this.fetchAll(configuration.repositories, AbortSignal.any([boundedSignal, AbortSignal.timeout(60_000)]));
+        boundedSignal.throwIfAborted();
+        progress.message = "Collecting Git history.";
+        publishProgress();
+      }
       const prior = probes ? this.workspace().collection : null;
+      const before = (id: string) => prior?.configRevision === configuration.revision ? prior.git.find(value => value.repository.id === id) : undefined;
+      const marked = ({ fetchFailed: _, ...result }: GitCollectionResult): GitCollectionResult => {
+        const id = result.repository.id;
+        const failed = unfetched ? unfetched.has(id) : probes?.get(id)?.fetchFailed ?? before(id)?.fetchFailed ?? false;
+        return failed ? { ...result, fetchFailed: true } : result;
+      };
       for (const repo of configuration.repositories) {
-        const collected = prior?.configRevision === configuration.revision ? prior.git.find(value => value.repository.id === repo.id) : undefined;
+        const collected = before(repo.id);
         const probe = probes?.get(repo.id);
         if (collected && probe && probe.revision !== null && probe.revision === collected.revision && (collected.complete || collected.shallow || collected.partial)) {
-          git.push({ ...collected, fetchedAt: probe.fetchedAt, records: collected.records.filter(record => record.timestamp >= since) });
+          git.push(marked({ ...collected, fetchedAt: probe.fetchedAt, records: collected.records.filter(record => record.timestamp >= since) }));
           progress.git.completedRepositories += 1;
         } else queue.push(repo);
       }
@@ -205,8 +253,8 @@ export class BoardStore {
       await Promise.all(Array.from({ length: Math.min(4, queue.length) }, async () => {
         for (let repo = queue.shift(); repo; repo = queue.shift()) {
           boundedSignal.throwIfAborted();
-          try { git.push(await this.deps.collectGitHistory(repo, { since, until, signal: boundedSignal })); }
-          catch { git.push({ repository: repo, revision: null, ref: `refs/remotes/${repo.remote}/${repo.defaultBranch}`, shallow: false, partial: false, complete: false, linesComplete: false, records: [], error: "Git history could not be read. Check the selected clone and default remote branch." }); }
+          try { git.push(marked(await this.deps.collectGitHistory(repo, { since, until, signal: boundedSignal }))); }
+          catch { git.push(marked({ repository: repo, revision: null, ref: `refs/remotes/${repo.remote}/${repo.defaultBranch}`, shallow: false, partial: false, complete: false, linesComplete: false, records: [], error: "Git history could not be read. Check the selected clone and default remote branch." })); }
           if (progress.status === "running") {
             progress.git.completedRepositories += 1;
             publishProgress();
@@ -231,7 +279,9 @@ export class BoardStore {
   }
   private outcome(configuration: SourceConfiguration, collection: CollectedWorkspace): RefreshResult {
     const complete = projectCoverage(configuration.repositories, collection).every(repo => repo.historyComplete && repo.linesComplete);
-    return { collectionId: collection.id, collectedAt: collection.generatedAt, configurationRevision: configuration.revision, repositoryCount: configuration.repositories.length, complete, note: complete ? "Git history collection completed." : "Collection completed with coverage gaps; inspect the board's repository coverage." };
+    const notFetched = collection.git.filter(git => git.fetchFailed).map(git => git.repository.id);
+    const note = complete ? "Git history collection completed." : "Collection completed with coverage gaps; inspect the board's repository coverage.";
+    return { collectionId: collection.id, collectedAt: collection.generatedAt, configurationRevision: configuration.revision, repositoryCount: configuration.repositories.length, complete, notFetched, note: notFetched.length ? `${note} ${notFetched.length} of ${configuration.repositories.length} default branches could not be fetched, so those clones show their last fetched history.` : note };
   }
   private async follow(runId: string, configuration: SourceConfiguration, run: RefreshRun, signal?: AbortSignal): Promise<RefreshResult> {
     let heard = "";
@@ -368,19 +418,29 @@ export class BoardStore {
     if (!configuration.repositories.length) return false;
     if (!collection || collection.configRevision !== configuration.revision) { this.refreshIfStale(); return false; }
     if (refresh?.finishedAt && refresh.status !== "complete" && this.deps.now().getTime() - Date.parse(refresh.finishedAt) < 600_000) return false;
+    const started = Date.now();
     let probes: Probes | undefined;
     if (!this.run && refresh?.status !== "running") {
-      const signal = AbortSignal.timeout(15_000);
-      probes = new Map(await Promise.all(configuration.repositories.map(async repo => [repo.id, await this.deps.probeRepository(repo, signal)] as const)));
+      const probe = async (): Promise<Probes> => { const signal = AbortSignal.timeout(15_000); return new Map(await Promise.all(configuration.repositories.map(async repo => [repo.id, await this.deps.probeRepository(repo, signal)] as const))); };
+      probes = await probe();
+      if (this.fetches(configuration)) {
+        const now = this.deps.now().getTime();
+        const due = configuration.repositories.filter(repo => now - Math.max(Date.parse(probes!.get(repo.id)!.fetchedAt ?? "") || 0, this.fetchAttempts.get(repo.id) ?? 0) >= FETCH_INTERVAL_MINUTES * 60_000);
+        if (due.length) {
+          const failed = await this.fetchAll(due, AbortSignal.timeout(Math.min(20_000, waitMilliseconds)));
+          probes = await probe();
+          for (const repo of due) probes.get(repo.id)!.fetchFailed = failed.has(repo.id);
+        }
+      }
       const moved = configuration.repositories.some(repo => {
         const collected = collection.git.find(value => value.repository.id === repo.id);
-        const probe = probes!.get(repo.id)!;
-        return !collected || collected.revision !== probe.revision || (collected.fetchedAt ?? null) !== probe.fetchedAt;
+        const found = probes!.get(repo.id)!;
+        return !collected || collected.revision !== found.revision || (collected.fetchedAt ?? null) !== found.fetchedAt || (found.fetchFailed !== undefined && found.fetchFailed !== Boolean(collected.fetchFailed));
       });
       if (!moved) { this.refreshIfStale(); return false; }
     }
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const waited = new Promise<boolean>(resolve => { timer = setTimeout(() => resolve(false), waitMilliseconds); });
+    const waited = new Promise<boolean>(resolve => { timer = setTimeout(() => resolve(false), Math.max(0, waitMilliseconds - (Date.now() - started))); });
     try { return await Promise.race([this.refresh(undefined, undefined, probes).then(() => true, () => false), waited]); }
     finally { clearTimeout(timer); }
   }

@@ -58,7 +58,7 @@ export function projectCoverage(repositories: PanelWorkspace["configuration"]["r
   return repositories.map(repo => {
     const git = collection?.git.find(value => value.repository.id === repo.id);
     return {
-      fetchedAt: git?.fetchedAt ?? null,
+      fetchedAt: git?.fetchedAt ?? null, ...(git?.fetchFailed ? { fetchFailed: true } : {}),
       repository: repo.id, revision: git?.revision ?? null, ref: git?.ref ?? `refs/remotes/${repo.remote}/${repo.defaultBranch}`,
       shallow: git?.shallow ?? false, partial: git?.partial ?? false, historyComplete: git?.complete ?? false,
       linesComplete: git?.linesComplete ?? false, errors: git?.error ? [git.error] : [],

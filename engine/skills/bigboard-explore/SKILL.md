@@ -36,17 +36,20 @@ does not switch tabs. Keep the existing panel for follow-up questions.
 
 ## Activity and People
 
-Use `list_sources` for shared clone selection. `open_board` checks whether any
-clone's tracking branch or fetch time changed since the last collection and,
-if so, collects the changed clones before it returns, so a board opens
-current without a separate refresh. That can take up to 45 seconds. It starts
+Use `list_sources` for shared clone selection. `open_board` fetches the
+default branch of each clone not fetched in the last five minutes, then
+collects the clones that changed before it returns, so a board opens current
+without a separate refresh. That can take up to 45 seconds. It starts
 a background collection when nothing is collected or the collection is over
 six hours old; `read_board` shows its progress. Call `refresh_sources` when fresh
 history is requested, allowing up to 150 seconds. It joins a collection already
-running for the current sources and returns `joined: true`. It
-reads existing remote-tracking default branches without fetching or modifying
-clones. Report coverage and collection time. Coverage lists when each clone
-last recorded a fetch; say so when old fetches make recent counts unreliable.
+running for the current sources and returns `joined: true`. It fetches each
+clone's default branch into its remote-tracking ref first and lists clones it
+could not fetch in `notFetched`. Fetching never prompts and changes no local
+branch, working tree, index, or Git config; `list_sources` shows `fetch: false`
+when the user has turned it off. Report coverage and collection time. Coverage
+lists when each clone last recorded a fetch and marks a failed fetch; say so
+when a failed or old fetch makes recent counts unreliable.
 
 Use `read_board`, then `query_evidence` with the history board's `snapshotId`.
 For Activity, pass the selected `bucket_start` when present. For People, use

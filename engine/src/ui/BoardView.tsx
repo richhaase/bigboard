@@ -110,12 +110,13 @@ function SourceStatus({ board, timezone }: { board: BoardSnapshot; timezone: str
     <section className="status-panel" aria-label="Source coverage">
       <h2>Source coverage</h2><p>{board.coverage.note}</p>
       <p>{board.collectedAt ? `Collected ${moment(board.collectedAt, timezone)}` : "No evidence collected yet"}</p>
-      <p>BigBoard reads each clone's local tracking branch and never fetches. Fetch a clone to bring in newer commits, then refresh sources.</p>
+      <p>BigBoard fetches each clone's default branch when a board opens and on refresh, unless fetching is turned off. A clone that cannot be fetched shows its last fetched history.</p>
       <p>To change collected repositories, ask your agent to use bigboard:configure with local Git clone paths or your native BigBoard selection.</p>
       <div className="source-coverage">{board.coverage.repositories.map((source) => <article key={source.repository}>
         <strong>{source.repository}</strong><p>{source.historyComplete ? "Git history available" : "Git history incomplete"} · {source.linesComplete ? "Line counts available" : "Line counts incomplete"}</p>
         <p className="repository-name">{source.ref} · {source.revision?.slice(0, 12) ?? "revision unavailable"}{source.shallow ? " · shallow clone" : ""}{source.partial ? " · partial clone" : ""}</p>
         {source.fetchedAt && <p className={staleFetch(source.fetchedAt) ? "source-stale" : undefined}>Last fetch recorded {age(source.fetchedAt)}</p>}
+        {source.fetchFailed && <p className="source-error">The last fetch failed</p>}
         {source.errors.map((error) => <p className="source-error" key={error}>{error}</p>)}
       </article>)}</div>
       <details className="board-details"><summary>Board details</summary><dl><dt>Board</dt><dd>{board.boardId}</dd><dt>Revision</dt><dd>{board.revision}</dd><dt>Snapshot</dt><dd>{board.snapshotId}</dd></dl></details>

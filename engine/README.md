@@ -110,14 +110,15 @@ the board. Embedded history includes commit subjects, authors, emails, and line
 counts. It omits local clone paths and file lists. Above 4 MiB it keeps the most
 recent 90, 60, 28, or 14 days that fit. The panel still makes no network requests.
 
-Opening a board first checks each clone's tracking branch and fetch time
+Opening a board first fetches the default branch of each clone not fetched in
+the last five minutes, then checks each clone's tracking branch and fetch time
 against the last collection. When any changed, it collects the changed clones
 before the board opens, waiting up to 45 seconds, so the board opens current.
 Opening also starts a collection in the background when nothing has been
 collected or the collection is more than six hours old. Set
 `BIGBOARD_AUTO_REFRESH=0` in the server's environment to keep refreshes manual.
-Use **Refresh sources** or `refresh_sources` to collect up to 180 days of Git
-history at any time. A refresh requested while the server is already collecting
+Use **Refresh sources** or `refresh_sources` to fetch every clone and collect
+up to 180 days of Git history at any time. A refresh requested while the server is already collecting
 the current sources waits for that collection and reports `joined: true`
 instead of starting another. The status panel shows progress and coverage for the configured
 repositories. Upgrading from 0.3 preserves saved boards, filters, sources,
@@ -125,11 +126,16 @@ and Git history. The next source refresh replaces the old collection with
 Git-only data.
 
 Git activity counts non-merge commits reachable from each clone's remote-tracking
-default branch, using author dates in half-open intervals. Collection never
-fetches or modifies clones, branches, the index, Git config, or maintenance
-state. Update your tracking refs through your normal Git workflow. The board
-shows when each clone last recorded a fetch and flags clones not fetched in
-seven days, so stale counts are visible. Scanned revisions and shallow/partial
+default branch, using author dates in half-open intervals. BigBoard fetches
+only that default branch into its remote-tracking ref, with your own Git
+credentials and without prompting. It never changes local branches, the
+working tree, the index, tags, or Git config, and runs no maintenance. A clone
+that cannot be fetched, for example offline, keeps its last fetched history
+and is marked in coverage and in the refresh result's `notFetched`. To stop
+BigBoard fetching, ask the agent to turn fetching off, which calls
+`configure_sources` with `fetch:false`, or set `BIGBOARD_FETCH=0` in the
+server's environment. The board shows when each clone last recorded a fetch
+and flags clones not fetched in seven days, so stale counts are visible. Scanned revisions and shallow/partial
 coverage remain visible. A commit found in two
 selected repositories counts once per repository.
 

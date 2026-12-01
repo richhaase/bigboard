@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { test, type TestContext } from "node:test";
-import { collectGitHistory, describeRepository, discoverRepositories, githubRepository, importNativeSources } from "../src/sources/git";
+import { collectGitHistory, describeRepository, discoverRepositories, fetchRepository, githubRepository, importNativeSources, probeRepository } from "../src/sources/git";
 
 const exec = promisify(execFile);
 async function fixture(t: TestContext, root?: string) {
@@ -228,4 +228,43 @@ test("discovery finds GitHub clones with a known default branch and reports when
   const after = await collectGitHistory(found[0], range);
   assert.ok(Math.abs(Date.parse(after.fetchedAt!) - Date.now()) < 60_000);
   assert.equal(await repo.git(["status", "--porcelain=v1"]), "");
+});
+
+test("fetching updates only the default branch's tracking ref and leaves the rest of the clone alone", async (t) => {
+  const upstream = await fixture(t);
+  await writeFile(join(upstream.directory, "content.txt"), "one\n");
+  const first = await upstream.commit("First upstream commit");
+  await upstream.git(["tag", "release"]);
+  await upstream.git(["branch", "side"]);
+  const repo = await fixture(t);
+  await repo.git(["config", `url.${upstream.directory}.insteadOf`, "git@github.com:sample/source.git"]);
+  await repo.git(["fetch", "--quiet", "--no-tags", "origin", "+refs/heads/main:refs/remotes/origin/main"]);
+  await repo.git(["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"]);
+  await repo.git(["switch", "--quiet", "-c", "main", "origin/main"]);
+  await rm(join(repo.directory, ".git", "FETCH_HEAD"));
+  await writeFile(join(repo.directory, "content.txt"), "one\nlocal edit\n");
+  await writeFile(join(upstream.directory, "content.txt"), "one\ntwo\n");
+  const second = await upstream.commit("Second upstream commit");
+  const source = await describeRepository(repo.directory);
+  const config = await readFile(join(repo.directory, ".git", "config"), "utf8");
+  assert.deepEqual(await probeRepository(source), { revision: first, fetchedAt: null });
+
+  assert.equal(await fetchRepository(source), true);
+  const probe = await probeRepository(source);
+  assert.equal(probe.revision, second);
+  assert.ok(Math.abs(Date.parse(probe.fetchedAt!) - Date.now()) < 60_000);
+  assert.equal(await repo.git(["for-each-ref", "--format=%(refname) %(objectname)"]), `refs/heads/main ${first}\nrefs/remotes/origin/HEAD ${second}\nrefs/remotes/origin/main ${second}`);
+  assert.equal(await repo.git(["rev-parse", "HEAD"]), first);
+  assert.equal(await repo.git(["status", "--porcelain=v1"]), "M content.txt");
+  assert.equal(await readFile(join(repo.directory, ".git", "config"), "utf8"), config);
+
+  await upstream.git(["reset", "--quiet", "--hard", first]);
+  assert.equal(await fetchRepository(source), true);
+  assert.equal((await probeRepository(source)).revision, first);
+  await repo.git(["config", `url.${join(upstream.directory, "missing")}.insteadOf`, "git@github.com:sample/source.git"]);
+  await repo.git(["config", "--unset", `url.${upstream.directory}.insteadOf`]);
+  assert.equal(await fetchRepository(source), false);
+  assert.equal((await probeRepository(source)).revision, first);
+  assert.equal(await fetchRepository({ ...source, id: "sample/elsewhere" }), false);
+  assert.equal(await fetchRepository({ ...source, defaultBranch: "side" }), false);
 });

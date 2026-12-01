@@ -32,7 +32,9 @@ export function digestText(digest: ActivityDigest): string {
   ];
   if (digest.query.compare && totals.previousCommits === null && digest.collectedAt) lines.push("The previous period is not fully collected, so no comparison is given.");
   const stale = digest.coverage.repositories.filter(repo => repo.fetchedAt).sort((a, b) => a.fetchedAt!.localeCompare(b.fetchedAt!))[0];
-  if (stale) lines.push(`Oldest recorded fetch: ${stale.repository} at ${stale.fetchedAt}. BigBoard reads local tracking refs and never fetches.`);
+  if (stale) lines.push(`Oldest recorded fetch: ${stale.repository} at ${stale.fetchedAt}.`);
+  const unfetched = digest.coverage.repositories.filter(repo => repo.fetchFailed).map(repo => repo.repository);
+  if (unfetched.length) lines.push(`Could not be fetched at the last refresh, so these show their last fetched history: ${unfetched.join(", ")}.`);
   if (digest.highlights.length) {
     lines.push("", "Highlights:");
     for (const item of digest.highlights) lines.push(`- ${item.kind === "repository-change" ? `${item.repository} moved most` : `${item.kind === "peak" ? "Busiest" : "Largest change in"} ${digest.interval} starting ${item.bucketStart}`}: ${item.commits} commits${change(item.commits, item.previousCommits)}`);
@@ -72,14 +74,14 @@ export function peopleListText(people: PeopleResult, sort: BoardMetric): string 
 }
 export function sourcesText(sources: SourceConfiguration, board: BoardSnapshot): string {
   const count = sources.repositories.length;
-  const lines = [`BigBoard sources: ${count} configured clone${count === 1 ? "" : "s"}, settings revision ${sources.revision}. ${board.collectedAt ? `Collected ${board.collectedAt}.` : "Nothing collected yet."} BigBoard reads local tracking refs and never fetches.`];
+  const lines = [`BigBoard sources: ${count} configured clone${count === 1 ? "" : "s"}, settings revision ${sources.revision}. ${board.collectedAt ? `Collected ${board.collectedAt}.` : "Nothing collected yet."} ${sources.fetch === false ? "Fetching is off: BigBoard reads local tracking refs as they are." : "BigBoard fetches each clone's default branch when a board opens and on refresh."}`];
   if (count) lines.push("");
   for (const repo of sources.repositories) {
-    const fetchedAt = board.coverage.repositories.find(coverage => coverage.repository === repo.id)?.fetchedAt;
-    lines.push(`- ${repo.id} (${repo.remote}/${repo.defaultBranch}) at ${repo.path}: ${fetchedAt ? `last fetch recorded ${fetchedAt}` : "no fetch recorded"}`);
+    const coverage = board.coverage.repositories.find(value => value.repository === repo.id);
+    lines.push(`- ${repo.id} (${repo.remote}/${repo.defaultBranch}) at ${repo.path}: ${coverage?.fetchedAt ? `last fetch recorded ${coverage.fetchedAt}` : "no fetch recorded"}${coverage?.fetchFailed ? "; the last fetch failed" : ""}`);
   }
   return lines.join("\n");
 }
 export function refreshText(refreshed: RefreshResult): string {
-  return `${refreshed.note} ${refreshed.repositoryCount} repositor${refreshed.repositoryCount === 1 ? "y" : "ies"} collected at ${refreshed.collectedAt}.${refreshed.joined ? " Joined a refresh that was already running." : ""}`;
+  return `${refreshed.note} ${refreshed.repositoryCount} repositor${refreshed.repositoryCount === 1 ? "y" : "ies"} collected at ${refreshed.collectedAt}.${refreshed.joined ? " Joined a refresh that was already running." : ""}${refreshed.notFetched.length ? `\nNot fetched: ${refreshed.notFetched.join(", ")}.` : ""}`;
 }

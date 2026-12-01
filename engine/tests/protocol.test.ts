@@ -61,7 +61,7 @@ async function installation(t: TestContext) {
   const start = async (autoRefresh = false) => {
     const client = new Client({ name: "real-source-protocol-test", version: "1.0.0" });
     const transport = new StdioClientTransport({ command: process.execPath, args: mcp.args, cwd: resolve(installed, mcp.cwd),
-      env: { ...getDefaultEnvironment(), PATH: bin + delimiter + (process.env.PATH ?? ""), XDG_STATE_HOME: stateRoot, BIGBOARD_STATE_DIR: "", BIGBOARD_AUTO_REFRESH: autoRefresh ? "1" : "0" }, stderr: "pipe" });
+      env: { ...getDefaultEnvironment(), PATH: bin + delimiter + (process.env.PATH ?? ""), XDG_STATE_HOME: stateRoot, BIGBOARD_STATE_DIR: "", BIGBOARD_FETCH: "0", BIGBOARD_AUTO_REFRESH: autoRefresh ? "1" : "0" }, stderr: "pipe" });
     let stderr = "";
     transport.stderr?.on("data", data => { stderr += String(data); });
     clients.add(client);
@@ -72,7 +72,7 @@ async function installation(t: TestContext) {
   const stop = async (client: Client) => { await client.close(); clients.delete(client); };
   const configure = async (client: Client) => value<SourceConfiguration>(await client.callTool({ name: "configure_sources", arguments: { paths, expected_revision: 0 } }));
   const cli = async (...args: string[]) => {
-    const environment = { ...getDefaultEnvironment(), PATH: bin + delimiter + (process.env.PATH ?? ""), XDG_STATE_HOME: stateRoot, BIGBOARD_STATE_DIR: "" };
+    const environment = { ...getDefaultEnvironment(), PATH: bin + delimiter + (process.env.PATH ?? ""), XDG_STATE_HOME: stateRoot, BIGBOARD_STATE_DIR: "", BIGBOARD_FETCH: "0" };
     try { return { code: 0, ...await exec(process.execPath, [join(installed, "bundle", "server.cjs"), ...args], { encoding: "utf8", env: environment, timeout: 30_000 }) }; }
     catch (error) { const failed = error as { code: number; stdout: string; stderr: string }; return { code: failed.code, stdout: failed.stdout, stderr: failed.stderr }; }
   };

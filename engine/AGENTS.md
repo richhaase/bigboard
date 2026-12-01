@@ -45,8 +45,12 @@ checklist; its installation section still describes the plugin.
   has its own saved filters. All boards use the same configured source
   repositories. Native repository selection import is read-only.
 - Git collection reads existing clones and remote-tracking default branches.
-  Never fetch or modify branches, the index, the working tree, Git config, or
-  repository maintenance state.
+  Fetch only a clone's default branch into
+  `refs/remotes/<remote>/<default branch>`, with the user's own Git setup and
+  without prompting. Never write local branches, tags, the index, the working
+  tree, or Git config, and never run gc or other maintenance. A failed fetch
+  keeps the last fetched history and is reported, never hidden. Tests must not
+  reach the network: use `BIGBOARD_FETCH=0`, a fake, or a local remote.
 - Keep board calculations in `src/projection.ts`, shared by the server and the
   panel's embedded-history fallback, so both produce the same results. Never
   embed clone paths or file lists in the panel page. Anything computed from
@@ -55,11 +59,13 @@ checklist; its installation section still describes the plugin.
 - Preserve cancellation, contributor identity rules, honest
   stale or partial coverage, and snapshot-bound evidence paging. Update affected
   projections and tests when changing data models.
-- Source refreshes are manual, except that `open_board` collects the clones
-  whose tracking branch or fetch time changed since the last collection
-  before it returns, and starts a background collection when nothing is
-  collected or the collection is over `AUTO_REFRESH_HOURS` old. `BIGBOARD_AUTO_REFRESH=0` turns that off. Collection
-  still only reads local clones. Bind selected intervals and people to the
+- Source refreshes are manual, except that `open_board` fetches clones not
+  fetched within `FETCH_INTERVAL_MINUTES`, collects the clones whose tracking
+  branch or fetch time changed since the last collection before it returns,
+  and starts a background collection when nothing is collected or the
+  collection is over `AUTO_REFRESH_HOURS` old. `BIGBOARD_AUTO_REFRESH=0` turns
+  that off. Every refresh fetches first. The `fetch: false` source setting or
+  `BIGBOARD_FETCH=0` turns fetching off. Bind selected intervals and people to the
   board's current snapshot when querying evidence.
 - Chart fills for added and removed lines use the `--added` and `--removed`
   tokens, a pair checked for color-vision separation in both themes. Keep the

@@ -15,14 +15,14 @@ function expandHome(path: string): string {
   return path === "~" ? homedir() : path.startsWith("~/") ? join(homedir(), path.slice(2)) : path;
 }
 
-function runGit(args: string[], signal?: AbortSignal, input?: string, timeout = 15_000): Promise<string> {
+function runGit(args: string[], signal?: AbortSignal, input?: string, timeout = 15_000, environment: Record<string, string> = {}): Promise<string> {
   return new Promise((resolveOutput, reject) => {
     const child = execFile("git", ["-c", "core.pager=cat", "-c", "core.fsmonitor=false", "-c", "maintenance.auto=false", ...args], {
       encoding: "utf8",
       maxBuffer: MAX_OUTPUT,
       timeout,
       signal,
-      env: { ...process.env, GIT_OPTIONAL_LOCKS: "0", GIT_NO_LAZY_FETCH: "1", GIT_TERMINAL_PROMPT: "0", GIT_PAGER: "cat" },
+      env: { ...process.env, GIT_OPTIONAL_LOCKS: "0", GIT_NO_LAZY_FETCH: "1", GIT_TERMINAL_PROMPT: "0", GIT_PAGER: "cat", ...environment },
     }, (error, stdout) => error ? reject(new Error(signal?.aborted ? "Git collection was cancelled." : "The local Git command could not complete.")) : resolveOutput(stdout));
     child.stdin?.on("error", () => {});
     child.stdin?.end(input);
@@ -210,6 +210,21 @@ export async function probeRepository(repository: ConfiguredRepository, signal?:
   } catch { return { revision: null, fetchedAt: null }; }
 }
 
+export async function fetchRepository(repository: ConfiguredRepository, signal?: AbortSignal): Promise<boolean> {
+  try {
+    const inspected = await describeRepository(repository.path, signal);
+    if (!repository.defaultBranch || inspected.id !== repository.id || inspected.remote !== repository.remote || inspected.defaultBranch !== repository.defaultBranch) return false;
+    const common = await gitDirectory(repository.path, signal);
+    const ownSsh = process.env.GIT_SSH_COMMAND || process.env.GIT_SSH || (await runGit([`--git-dir=${common}`, "config", "--get", "core.sshCommand"], signal).catch(() => "")).trim();
+    await runGit([
+      `--git-dir=${common}`, "-c", "fetch.writeCommitGraph=false", "-c", "fetch.recurseSubmodules=false", ...(ownSsh ? [] : ["-c", "core.sshCommand=ssh -o BatchMode=yes"]),
+      "fetch", "--quiet", "--no-tags", "--no-prune", "--no-recurse-submodules", "--no-auto-maintenance", "--no-auto-gc", "--refmap=",
+      repository.remote, `+refs/heads/${repository.defaultBranch}:refs/remotes/${repository.remote}/${repository.defaultBranch}`,
+    ], signal, undefined, 30_000, { GCM_INTERACTIVE: "never", SSH_ASKPASS_REQUIRE: "never" });
+    return true;
+  } catch { return false; }
+}
+
 export async function collectGitHistory(repository: ConfiguredRepository, options: { since: string; until: string; signal?: AbortSignal }): Promise<GitCollectionResult> {
   const result: GitCollectionResult = { repository, revision: null, ref: `refs/remotes/${repository.remote}/${repository.defaultBranch}`, shallow: false, partial: false, complete: false, linesComplete: false, records: [], error: null, fetchedAt: null };
   const notes: string[] = [];
@@ -224,8 +239,8 @@ export async function collectGitHistory(repository: ConfiguredRepository, option
     result.fetchedAt = await stat(join(common, "FETCH_HEAD")).then((value) => value.mtime.toISOString(), () => null);
     const git = [`--git-dir=${common}`, "-c", "core.bare=true", "-c", "mailmap.file=", "-c", "core.attributesFile=/dev/null"];
     result.revision = (await runGit([...git, "rev-parse", "--verify", "--quiet", "--end-of-options", `${result.ref}^{commit}`], options.signal)
-      .catch(() => { throw new Error("The clone's remote-tracking default branch has not been fetched. Update the clone outside BigBoard, then refresh."); })).trim();
-    if (!OID.test(result.revision)) throw new Error("The clone's remote-tracking default branch has not been fetched. Update the clone outside BigBoard, then refresh.");
+      .catch(() => { throw new Error("The clone's remote-tracking default branch has not been fetched. Fetch the clone, then refresh."); })).trim();
+    if (!OID.test(result.revision)) throw new Error("The clone's remote-tracking default branch has not been fetched. Fetch the clone, then refresh.");
     result.shallow = (await runGit([...git, "rev-parse", "--is-shallow-repository"], options.signal)).trim() === "true";
     const config = await runGit([...git, "config", "--local", "--list"], options.signal);
     result.partial = config.split("\n").some((line) => /^extensions\.partialclone=/i.test(line) || /^remote\..*\.promisor=true$/i.test(line));

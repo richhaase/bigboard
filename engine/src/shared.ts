@@ -6,6 +6,7 @@ export const PERIOD_DAYS = [1, 7, 14, 30, 90, 180] as const;
 export const COLLECTION_DAYS = 180;
 export const AUTO_REFRESH_HOURS = 6;
 export const STALE_FETCH_DAYS = 7;
+export const FETCH_INTERVAL_MINUTES = 5;
 export type PeriodDays = typeof PERIOD_DAYS[number];
 export type BucketInterval = "hour" | "day" | "week";
 export type RepositoryFilter = string;
@@ -28,6 +29,7 @@ export interface ConfiguredRepository {
 export interface SourceConfiguration {
   revision: number;
   repositories: ConfiguredRepository[];
+  fetch?: false;
 }
 
 export interface FileChange {
@@ -62,6 +64,7 @@ export interface GitCollectionResult {
   records: ActivityRecord[];
   error: string | null;
   fetchedAt?: string | null;
+  fetchFailed?: boolean;
 }
 
 export interface CollectedWorkspace {
@@ -116,6 +119,7 @@ export interface RepositoryCoverage {
   linesComplete: boolean;
   errors: string[];
   fetchedAt?: string | null;
+  fetchFailed?: boolean;
 }
 
 export interface ActivityBucket {

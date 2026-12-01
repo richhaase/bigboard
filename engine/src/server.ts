@@ -6,7 +6,7 @@ import { BoardStore } from "./core";
 import { describeError } from "./errors";
 import { embedPanelData } from "./panel-data";
 import { boardText, digestText, evidenceText, peopleText } from "./format";
-import { APP_VERSION, AUTO_REFRESH_HOURS, BOARD_RESOURCE_URI, COLLECTION_DAYS, PERIOD_DAYS } from "./shared";
+import { APP_VERSION, AUTO_REFRESH_HOURS, BOARD_RESOURCE_URI, COLLECTION_DAYS, FETCH_INTERVAL_MINUTES, PERIOD_DAYS } from "./shared";
 import { BIGBOARD_ICON_DATA_URL } from "./branding";
 
 const boardId = z.string().uuid();
@@ -32,7 +32,7 @@ export function createBigboardServer(html: string, store: BoardStore): McpServer
     { description: "Activity and People views for configured repositories", icons, _meta: resourceMeta },
     async () => ({ contents: [{ uri: BOARD_RESOURCE_URI, mimeType: RESOURCE_MIME_TYPE, text: panelHtml(html, store), _meta: resourceMeta }] }));
   registerAppTool(server, "open_board", {
-    title: "Open BigBoard", description: `Open Activity or People for configured repositories. Omit board_id for an independent board or provide its exact ID to reopen it. When a clone's tracking branch or fetch time has changed since the last collection, opening first collects the changed clones, which can take up to 45 seconds, so the board opens current. When nothing has been collected or the collection is over ${AUTO_REFRESH_HOURS} hours old, opening starts a background collection from local clones; read_board shows its progress.`,
+    title: "Open BigBoard", description: `Open Activity or People for configured repositories. Omit board_id for an independent board or provide its exact ID to reopen it. Opening first fetches each clone's default branch from its remote, unless it was fetched in the last ${FETCH_INTERVAL_MINUTES} minutes or fetching is off, then collects the clones that changed, so the board opens current. This can take up to 45 seconds. Clones that cannot be fetched keep their last fetched history and are marked in the board's coverage. When nothing has been collected or the collection is over ${AUTO_REFRESH_HOURS} hours old, opening starts a background fetch and collection; read_board shows its progress.`,
     inputSchema: { board_id: boardId.optional(), view: z.enum(["activity", "people"]).optional() }, annotations: { ...annotations, readOnlyHint: false }, _meta: { ui: { resourceUri: BOARD_RESOURCE_URI, visibility: ["model", "app"] } },
   }, ({ board_id,view }) => result(async () => { await store.bringUpToDate(); return { ...await store.open(board_id), initialView: view ?? "activity" }; }, boardText));
   server.registerTool("read_board", {
@@ -58,7 +58,7 @@ export function createBigboardServer(html: string, store: BoardStore): McpServer
     inputSchema: z.strictObject({ board_id: boardId, snapshot_id: z.string() }), annotations, _meta: { ui: { visibility: ["model", "app"] } },
   }, ({ board_id, snapshot_id }) => result(() => store.areas(board_id, snapshot_id)));
   server.registerTool("summarize_activity", {
-    title: "Summarize BigBoard activity", description: `Answer "what happened" in one call without opening a board: totals, change from the previous period, repositories with recent commit subjects, contributors, new contributors, most-changed areas, and highlights for the last 1 to ${COLLECTION_DAYS} days of the existing collection. Reads collected data only; call refresh_sources first when the collection time is too old.`,
+    title: "Summarize BigBoard activity", description: `Answer "what happened" in one call without opening a board: totals, change from the previous period, repositories with recent commit subjects, contributors, new contributors, most-changed areas, and highlights for the last 1 to ${COLLECTION_DAYS} days of the existing collection. Reads collected data only; call refresh_sources first to fetch and collect newer commits.`,
     inputSchema: z.strictObject({ days: z.number().int().min(1).max(COLLECTION_DAYS).optional().describe("Period length in days. Defaults to 7."), repository: z.string().min(1).optional().describe("all, or an ID from list_sources. Defaults to all."), compare: z.boolean().optional().describe("Compare with the preceding equal period. Defaults to true.") }), annotations,
   }, ({ days, repository, compare }) => result(() => store.digest(days ?? 7, repository ?? "all", compare ?? true), digestText));
   server.registerTool("discover_sources", {
@@ -69,11 +69,11 @@ export function createBigboardServer(html: string, store: BoardStore): McpServer
     title: "List BigBoard sources", description: "Read saved collection selection and its revision. Paths refer to existing local clones, distinct from temporary viewing filters.", inputSchema: {}, annotations,
   }, () => result(async () => store.sources()));
   server.registerTool("configure_sources", {
-    title: "Configure BigBoard sources", description: "Change the saved repository selection. Use add_paths and remove (repository IDs) to adjust it, paths to replace it entirely, or import_native:true to copy native BigBoard selected repositories read-only. Pass expected_revision from list_sources to avoid overwriting changed settings. Clears old collected data; does not fetch or modify clones.",
-    inputSchema: { paths: z.array(z.string().min(1)).max(100).optional(), add_paths: z.array(z.string().min(1)).max(100).optional(), remove: z.array(z.string().min(1)).max(100).optional(), import_native: z.boolean().optional(), expected_revision: z.number().int().nonnegative().optional() }, annotations: { ...annotations, readOnlyHint: false },
-  }, ({ paths,add_paths,remove,import_native,expected_revision }) => result(() => store.configure(paths,import_native === true,expected_revision,{ ...(add_paths === undefined ? {} : { add: add_paths }), ...(remove === undefined ? {} : { remove }) })));
+    title: "Configure BigBoard sources", description: "Change the saved repository selection. Use add_paths and remove (repository IDs) to adjust it, paths to replace it entirely, or import_native:true to copy native BigBoard selected repositories read-only. Pass fetch:false to stop BigBoard fetching clones, or fetch:true to resume; on its own it keeps collected data. Pass expected_revision from list_sources to avoid overwriting changed settings. Changing the selection clears old collected data. Configuring never fetches or modifies clones.",
+    inputSchema: { paths: z.array(z.string().min(1)).max(100).optional(), add_paths: z.array(z.string().min(1)).max(100).optional(), remove: z.array(z.string().min(1)).max(100).optional(), import_native: z.boolean().optional(), fetch: z.boolean().optional(), expected_revision: z.number().int().nonnegative().optional() }, annotations: { ...annotations, readOnlyHint: false },
+  }, ({ paths,add_paths,remove,import_native,fetch,expected_revision }) => result(() => store.configure(paths,import_native === true,expected_revision,{ ...(add_paths === undefined ? {} : { add: add_paths }), ...(remove === undefined ? {} : { remove }), ...(fetch === undefined ? {} : { fetch }) })));
   server.registerTool("refresh_sources", {
-    title: "Refresh BigBoard sources", description: `Collect ${COLLECTION_DAYS} days of Git history by author date from the configured clones' local remote-tracking default branches. Saves the collection time and coverage. May take up to 150 seconds. If this server or another BigBoard process is already collecting the current sources, waits for that collection and returns its result with joined:true instead of starting another. Use read_board or request MCP progress notifications to track the refresh.`,
+    title: "Refresh BigBoard sources", description: `Fetch each configured clone's default branch from its remote into its remote-tracking ref, unless fetching is off, then collect ${COLLECTION_DAYS} days of Git history by author date from those refs. Fetching never prompts and changes no local branch, working tree, index or Git config. Saves the collection time and coverage, and lists clones that could not be fetched in notFetched. May take up to 150 seconds. If this server or another BigBoard process is already collecting the current sources, waits for that collection and returns its result with joined:true instead of starting another. Use read_board or request MCP progress notifications to track the refresh.`,
     inputSchema: {}, annotations: { ...annotations, readOnlyHint: false }, _meta: { ui: { visibility: ["model", "app"] } },
   }, (_,extra) => {
     let lastProgress = -1;

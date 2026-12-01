@@ -27,7 +27,8 @@ function commit(repository: string, index: number, timestamp: string): ActivityR
 }
 function fixtures() {
   let records = repos.flatMap((repo, repoIndex) => Array.from({ length: 28 }, (_, day) => commit(repo.id, repoIndex * 100 + day, new Date(NOW.getTime() - (day + 0.5) * DAY).toISOString())));
-  const calls = { describe: 0, native: 0, git: 0, probe: 0 };
+  const calls = { describe: 0, native: 0, git: 0, probe: 0, fetch: 0 };
+  let onFetch: (id: string) => boolean = () => true;
   const tips = new Map<string, { revision: string | null; fetchedAt: string | null }>();
   const tip = (id: string) => tips.get(id) ?? { revision: "a".repeat(40), fetchedAt: null };
   let beforeGit: (() => Promise<void>) | undefined;
@@ -43,10 +44,12 @@ function fixtures() {
       return { repository, revision: tip(repository.id).revision, fetchedAt: tip(repository.id).fetchedAt, ref: `refs/remotes/origin/${repository.defaultBranch}`, shallow: false, partial: false, complete: true, linesComplete: selected.every(record => record.additions !== null && record.deletions !== null), records: selected, error: null };
     },
     probeRepository: async (repository: ConfiguredRepository) => { calls.probe += 1; return tip(repository.id); },
+    fetchRepository: async (repository: ConfiguredRepository) => { calls.fetch += 1; return onFetch(repository.id); },
   };
   return {
     dependencies, calls,
     setTip: (id: string, revision: string | null, fetchedAt: string | null = null) => { tips.set(id, { revision, fetchedAt }); },
+    onFetch: (value: (id: string) => boolean) => { onFetch = value; },
     setRecords: (value: ActivityRecord[]) => { records = value; },
     delayGit: (value: () => Promise<void>) => { beforeGit = value; },
   };
@@ -863,4 +866,84 @@ test("opening does not wait when refreshes are manual, a refresh just failed, or
   const probes = data.calls.probe;
   assert.equal(await store.bringUpToDate(), false);
   assert.equal(data.calls.probe, probes);
+});
+
+test("refresh fetches every clone first and names the ones it could not fetch, and fetching can be turned off", async t => {
+  const { store, data } = await installation(t);
+  const configured = await store.configure(undefined, true, 0);
+  assert.equal(data.calls.fetch, 0);
+  data.onFetch(id => {
+    assert.equal(data.calls.git, 0);
+    if (id === "example/widget") data.setTip(id, "b".repeat(40), "2026-11-17T11:59:00.000Z");
+    return id === "example/widget";
+  });
+  const messages: string[] = [];
+  const refreshed = await store.refresh(undefined, progress => { messages.push(progress.message); });
+  assert.equal(data.calls.fetch, 2);
+  assert.deepEqual([...new Set(messages)], ["Collecting Git history.", "Fetching default branches.", "Sources refreshed."]);
+  assert.equal(refreshed.complete, true);
+  assert.deepEqual(refreshed.notFetched, ["example/other"]);
+  assert.match(refreshed.note, /1 of 2 default branches could not be fetched/);
+  const board = await store.open();
+  assert.deepEqual(board.coverage.repositories.map(repo => [repo.repository, repo.revision, repo.fetchFailed ?? false]), [["example/other", "a".repeat(40), true], ["example/widget", "b".repeat(40), false]]);
+  assert.equal(board.coverage.complete, true);
+
+  await assert.rejects(store.configure(undefined, false, configured.revision + 1, { fetch: false }), code("configuration_conflict"));
+  const off = await store.configure(undefined, false, configured.revision, { fetch: false });
+  assert.deepEqual([off.revision, off.fetch, off.repositories.length], [configured.revision + 1, false, 2]);
+  assert.deepEqual(await store.configure(undefined, false, undefined, { fetch: false }), off);
+  const kept = await store.read(board.boardId);
+  assert.deepEqual([kept.collectedAt, kept.configuration.needsRefresh, kept.totals.commits], [board.collectedAt, false, board.totals.commits]);
+  assert.notEqual(kept.snapshotId, board.snapshotId);
+  assert.deepEqual((await store.refresh()).notFetched, []);
+  assert.equal(await store.bringUpToDate(), false);
+  assert.equal(data.calls.fetch, 2);
+  const narrowed = await store.configure([repos[0].path], false);
+  assert.equal(narrowed.fetch, false);
+  const on = await store.configure(undefined, false, undefined, { fetch: true });
+  assert.equal("fetch" in on, false);
+  const previous = process.env.BIGBOARD_FETCH;
+  process.env.BIGBOARD_FETCH = "0";
+  try { await store.refresh(); }
+  finally { if (previous === undefined) delete process.env.BIGBOARD_FETCH; else process.env.BIGBOARD_FETCH = previous; }
+  assert.equal(data.calls.fetch, 2);
+  if (previous === "0") return;
+  data.onFetch(() => true);
+  assert.deepEqual((await store.refresh()).notFetched, []);
+  assert.equal(data.calls.fetch, 3);
+});
+
+test("opening fetches clones not fetched recently, collects what the fetch brought in, and records a failed fetch", async t => {
+  const { store, data, open, directory } = await installation(t);
+  if (process.env.BIGBOARD_FETCH === "0" || process.env.BIGBOARD_AUTO_REFRESH === "0") return;
+  await store.configure(undefined, true, 0);
+  data.setTip("example/widget", "a".repeat(40), "2026-11-17T11:58:00.000Z");
+  data.setTip("example/other", "a".repeat(40), "2026-11-17T09:00:00.000Z");
+  await store.refresh();
+  const board = await store.open();
+  assert.deepEqual([data.calls.fetch, data.calls.git], [2, 2]);
+  assert.equal(await store.bringUpToDate(), false);
+  assert.equal(data.calls.fetch, 2);
+
+  const fetched: string[] = [];
+  data.onFetch(id => { fetched.push(id); data.setTip(id, "b".repeat(40), "2026-11-17T12:00:00.000Z"); return true; });
+  data.setRecords([commit("example/other", 950, new Date(NOW.getTime() - DAY / 8).toISOString())]);
+  assert.equal(await open().bringUpToDate(), true);
+  assert.deepEqual(fetched, ["example/other"]);
+  assert.equal(data.calls.git, 3);
+  const current = await store.read(board.boardId);
+  assert.deepEqual(current.coverage.repositories.map(repo => [repo.repository, repo.revision, repo.fetchedAt]), [["example/other", "b".repeat(40), "2026-11-17T12:00:00.000Z"], ["example/widget", "a".repeat(40), "2026-11-17T11:58:00.000Z"]]);
+  assert.equal(current.repositories?.find(repo => repo.repository === "example/other")?.commits, 1);
+
+  const later = new BoardStore(directory, { ...data.dependencies, now: () => new Date(NOW.getTime() + 600_000) });
+  t.after(() => later.close());
+  data.onFetch(() => false);
+  assert.equal(await later.bringUpToDate(), true);
+  assert.equal(data.calls.fetch, 5);
+  assert.equal(data.calls.git, 3);
+  const failed = await later.read(board.boardId);
+  assert.deepEqual(failed.coverage.repositories.map(repo => repo.fetchFailed), [true, true]);
+  assert.equal(failed.totals.commits, current.totals.commits);
+  assert.equal(await later.bringUpToDate(), false);
+  assert.equal(data.calls.fetch, 5);
 });
