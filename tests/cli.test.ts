@@ -104,10 +104,13 @@ test("wrong options and values are reported with the command, a reason and the r
   assert.equal(empty.status, 0);
   assert.match(
     empty.stdout,
-    /^BigBoard sources: 0 configured clones, settings revision 0\. Nothing collected yet\./,
+    /^BigBoard {2}0 sources\nnothing collected yet · fetches each default branch on open and refresh\n\n {2}No repositories are configured\./,
   );
   assert.deepEqual(JSON.parse(run("sources", "--json").stdout), { revision: 0, repositories: [] });
   const none = run("summary", "--days", "1");
   assert.equal(none.status, 0);
-  assert.match(none.stdout, /^BigBoard digest: all configured repositories, last 1 day, /);
+  assert.match(
+    none.stdout,
+    /^BigBoard {2}last 24 hours · all repositories\n.* · nothing collected yet\n/,
+  );
 });

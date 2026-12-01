@@ -577,13 +577,13 @@ test("terminal commands print the same results as the matching tools without sav
   const configured = await configure(client);
   const empty = await cli("summary");
   assert.equal(empty.code, 0);
-  assert.match(empty.stdout, /^BigBoard digest: all configured repositories, last 7 days/);
+  assert.match(
+    empty.stdout,
+    /^BigBoard {2}last 7 days · all repositories\n.* · nothing collected yet\n/,
+  );
   const refreshed = await cli("refresh");
   assert.equal(refreshed.code, 0);
-  assert.match(
-    refreshed.stdout,
-    /^Git history collection completed\. 2 repositories collected at /,
-  );
+  assert.match(refreshed.stdout, /^✓ Collected 2 repositories\n$/);
   assert.match(refreshed.stderr, /Git repositories checked 2\/2\./);
   const again = JSON.parse((await cli("refresh", "--json")).stdout);
   assert.deepEqual(
@@ -600,10 +600,14 @@ test("terminal commands print the same results as the matching tools without sav
     JSON.parse((await cli("summary", "--days", "14", "--repo", "example/widget", "--json")).stdout),
     value<ActivityDigest>(summary),
   );
-  assert.equal(
-    (await cli("summary", "--days", "14", "--repo", "example/widget")).stdout,
-    `${summaryText}\n`,
+  const printed = (await cli("summary", "--days", "14", "--repo", "example/widget")).stdout;
+  assert.match(printed, /^BigBoard {2}last 14 days · example\/widget\n/);
+  assert.match(printed, /\n {2}2 commits/);
+  assert.match(
+    printed,
+    /\nRepositories {2}commits · change · lines · contributors\n {2}example\/widget {2}/,
   );
+  assert.notEqual(printed, `${summaryText}\n`);
   assert.deepEqual(
     JSON.parse((await cli("summary", "--json")).stdout),
     value<ActivityDigest>(await client.callTool({ name: "summarize_activity", arguments: {} })),
@@ -614,8 +618,14 @@ test("terminal commands print the same results as the matching tools without sav
     value<SourceConfiguration>(await client.callTool({ name: "list_sources", arguments: {} })),
   );
   const sources = (await cli("sources")).stdout;
-  assert.match(sources, /^BigBoard sources: 2 configured clones, settings revision 1\. Collected /);
-  assert.match(sources, /- example\/widget \(origin\/main\) at .*: no fetch recorded/);
+  assert.match(
+    sources,
+    /^BigBoard {2}2 sources\ncollected .* · fetches each default branch on open and refresh\n/,
+  );
+  assert.match(
+    sources,
+    /\nRepositories in example {2}cloned in \S+\n {2}other {3}origin\/main {2}no fetch recorded {2}✓\n {2}widget {2}origin\/main {2}no fetch recorded {2}✓\n$/,
+  );
 
   const database = new DatabaseSync(join(stateDirectory, "boards.sqlite"), { readOnly: true });
   t.after(() => database.close());
@@ -641,14 +651,8 @@ test("terminal commands print the same results as the matching tools without sav
   const identity = { boardId: "", revision: 0, snapshotId: "" };
   assert.deepEqual({ ...people, ...identity }, { ...expected, ...identity });
   assert.equal(people.people[0].commits, 2);
-  assert.match(
-    listing,
-    /^BigBoard people: all configured repositories, last 7 days, .* ranked by commits\./,
-  );
-  assert.match(
-    listing,
-    /^1\. Contributor A <contributor@example\.invalid>: 2 commits \(0 vs 2 in the previous period\)/m,
-  );
+  assert.match(listing, /^BigBoard {2}last 7 days · all repositories · people by commits\n/);
+  assert.match(listing, /^ {2}1 {2}Contributor A {2}█+ {2}2 {2}±0 {2}\+2 −0 {2}2 repos$/m);
 
   const missing = await cli("people", "--repo", "example/missing", "--json");
   assert.equal(missing.code, 1);

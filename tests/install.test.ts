@@ -20,7 +20,6 @@ import { type TestContext, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { SCHEMA_VERSION } from "../src/board-store";
-import { type DoctorReport, doctorText } from "../src/install";
 
 const exec = promisify(execFile);
 const SKILLS = ["bigboard-configure", "bigboard-explore"];
@@ -110,7 +109,7 @@ test("install links the skills and registers an absolute command, and running it
 
   const first = await run(["install"]);
   assert.equal(first.code, 0, first.stderr);
-  assert.match(first.stdout, /installed its skills and MCP server\./);
+  assert.match(first.stdout, /^BigBoard \S+ {2}installed\n/);
   for (const folder of [".claude", ".agents"])
     for (const name of SKILLS) {
       const link = join(home, folder, "skills", name);
@@ -157,8 +156,8 @@ test("install links the skills and registers an absolute command, and running it
     ["registered", "registered"],
   );
   const report = (await run(["doctor"])).stdout;
-  assert.match(report, new RegExp(`schema ${SCHEMA_VERSION}\\.`));
-  assert.match(report, /- claude: registered\n- codex: registered/);
+  assert.match(report, new RegExp(`✓ Store {3}schema ${SCHEMA_VERSION} {2}`));
+  assert.match(report, /✓ claude {2}registered\n {2}✓ codex {3}registered/);
 });
 
 test("install replaces a registration for another path, skips a missing harness, and leaves a foreign skill folder alone", async t => {
@@ -174,7 +173,7 @@ test("install replaces a registration for another path, skips a missing harness,
   assert.equal(beside.code, 0);
   assert.match(
     beside.stdout,
-    /- codex: a plugin already provides a server with this name; left as it is\./,
+    /! codex {3}a plugin provides this server; remove it, then run `bigboard install`/,
   );
   assert.deepEqual(await calls("codex"), ["mcp get bigboard"]);
   await rm(join(bin, "codex"));
@@ -191,7 +190,7 @@ test("install replaces a registration for another path, skips a missing harness,
   ]);
   assert.match(
     (await run(["doctor"])).stdout,
-    /- claude: registered with a different command; run bigboard install to update it\n- codex: command not found, skipped/,
+    /! claude {2}registered to another copy of BigBoard; run `bigboard install` to use this one\n {2}· codex {3}not installed, skipped/,
   );
 
   const foreign = join(home, ".agents", "skills", "bigboard-explore");
@@ -203,7 +202,7 @@ test("install replaces a registration for another path, skips a missing harness,
   assert.match(blocked.stdout, /could not finish installing/);
   assert.match(
     blocked.stdout,
-    /\.agents\/skills\/bigboard-explore: something else is already there; left as it is/,
+    /✗ ~\/\.agents\/skills\/bigboard-explore {2}something else is already there; left as it is/,
   );
   assert.equal(await readFile(join(foreign, "SKILL.md"), "utf8"), "synthetic\n");
 });
@@ -236,7 +235,10 @@ for (const [kind, plant] of [
     const after = await lstat(path);
     assert.deepEqual([after.isSymbolicLink(), after.ino], [before.isSymbolicLink(), before.ino]);
     const doctor = await run(["doctor"]);
-    assert.match(doctor.stdout, /bigboard-explore: something else is already there; left as it is/);
+    assert.match(
+      doctor.stdout,
+      /✗ ~\/\.claude\/skills\/bigboard-explore {2}something else is already there/,
+    );
   });
 
 test("a registration the harness rejects is reported with its first line and fails the install", async t => {
@@ -254,7 +256,10 @@ test("a registration the harness rejects is reported with its first line and fai
   const text = await run(["install"]);
   assert.equal(text.code, 1);
   assert.match(text.stdout, /could not finish installing/);
-  assert.match(text.stdout, /- codex: could not be registered \(synthetic registration failure\)/);
+  assert.match(
+    text.stdout,
+    /✗ codex {3}could not be registered \(synthetic registration failure\)/,
+  );
   assert.equal((await calls("codex")).filter(call => call.startsWith("mcp add")).length, 2);
   await rm(join(bin, "codex.fail"));
   assert.equal((await run(["install"])).code, 0);
@@ -273,48 +278,9 @@ test("install links nothing when no harness folder exists and honours a custom d
   assert.deepEqual((await readdir(join(data, "bigboard", "skills"))).sort(), SKILLS);
   assert.deepEqual(await readdir(home), []);
   const text = await run(["install"], { XDG_DATA_HOME: data });
-  assert.match(text.stdout, /- no harness skill folders found/);
+  assert.match(text.stdout, /^ {4}no harness skill folders found$/m);
   const relative = JSON.parse(
     (await run(["install", "--json"], { XDG_DATA_HOME: "relative/data" })).stdout,
   );
   assert.equal(relative.skills.directory, join(home, ".local", "share", "bigboard", "skills"));
-});
-
-test("doctor describes a store with no schema version and one newer than this copy reads", () => {
-  const report = (schemaVersion: number | null): DoctorReport => ({
-    version: "0.0.0",
-    command: ["/synthetic/node", "/synthetic/server.cjs", "mcp"],
-    store: {
-      path: "/synthetic/boards.sqlite",
-      exists: schemaVersion !== null,
-      schemaVersion,
-      supportedSchemaVersion: SCHEMA_VERSION,
-    },
-    skills: { directory: "/synthetic/skills", installed: [], links: [] },
-    servers: [{ harness: "claude", state: "not_installed" }],
-  });
-  assert.match(
-    doctorText(report(null)),
-    /^Store: \/synthetic\/boards\.sqlite, not created yet\.$/m,
-  );
-  assert.match(
-    doctorText(report(0)),
-    new RegExp(`no schema version yet \\(this copy writes schema ${SCHEMA_VERSION}\\)\\.$`, "m"),
-  );
-  assert.match(
-    doctorText(report(SCHEMA_VERSION)),
-    new RegExp(`, schema ${SCHEMA_VERSION}\\.$`, "m"),
-  );
-  assert.match(
-    doctorText(report(SCHEMA_VERSION + 1)),
-    new RegExp(
-      `schema ${SCHEMA_VERSION + 1}, newer than this copy reads \\(${SCHEMA_VERSION}\\); update BigBoard\\.$`,
-      "m",
-    ),
-  );
-  assert.match(
-    doctorText(report(null)),
-    /Skills in \/synthetic\/skills: none; run bigboard install/,
-  );
-  assert.match(doctorText(report(null)), /- claude: command not found, skipped/);
 });

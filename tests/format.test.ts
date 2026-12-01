@@ -1,14 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { RefreshResult } from "../src/board-store";
-import { boardText, digestText, peopleListText, refreshText, sourcesText } from "../src/format";
+import { boardText, digestText } from "../src/format";
 import type {
   ActivityDigest,
   BoardSnapshot,
-  PeopleResult,
   PersonSummary,
   RepositoryCoverage,
-  SourceConfiguration,
 } from "../src/shared";
 
 const scope = {
@@ -107,75 +104,10 @@ function digest(extra: Partial<ActivityDigest> = {}): ActivityDigest {
     otherPeople: 0,
     areas: [],
     highlights: [],
+    activity: [],
     ...extra,
   };
 }
-
-test("a refresh result reads correctly for one or many repositories, a joined run and failed fetches", () => {
-  const result: RefreshResult = {
-    collectionId: "c",
-    collectedAt: scope.until,
-    configurationRevision: 2,
-    repositoryCount: 1,
-    complete: true,
-    notFetched: [],
-    note: "Git history collection completed.",
-  };
-  assert.equal(
-    refreshText(result),
-    "Git history collection completed. 1 repository collected at 2026-11-17T12:00:00.000Z.",
-  );
-  assert.equal(
-    refreshText({
-      ...result,
-      repositoryCount: 3,
-      joined: true,
-      notFetched: ["example/other", "example/third"],
-    }),
-    "Git history collection completed. 3 repositories collected at 2026-11-17T12:00:00.000Z. Joined a refresh that was already running.\nNot fetched: example/other, example/third.",
-  );
-});
-
-test("the sources listing says whether fetching is on and which clones failed to fetch", () => {
-  const sources: SourceConfiguration = {
-    revision: 2,
-    repositories: [
-      { id: "example/widget", path: "/example/widget", remote: "origin", defaultBranch: "main" },
-      { id: "example/other", path: "/example/other", remote: "upstream", defaultBranch: "trunk" },
-    ],
-  };
-  const collected = board({
-    coverage: {
-      source: "git",
-      complete: true,
-      note: "",
-      repositories: [
-        covered("example/widget", { fetchedAt: "2026-11-17T11:00:00.000Z" }),
-        covered("example/other", { fetchFailed: true }),
-      ],
-    },
-  });
-  assert.equal(
-    sourcesText(sources, collected),
-    [
-      "BigBoard sources: 2 configured clones, settings revision 2. Collected 2026-11-17T12:00:00.000Z. BigBoard fetches each clone's default branch when a board opens and on refresh.",
-      "",
-      "- example/widget (origin/main) at /example/widget: last fetch recorded 2026-11-17T11:00:00.000Z",
-      "- example/other (upstream/trunk) at /example/other: no fetch recorded; the last fetch failed",
-    ].join("\n"),
-  );
-  assert.equal(
-    sourcesText(
-      { revision: 1, repositories: [sources.repositories[0]], fetch: false },
-      board({ collectedAt: null }),
-    ).split("\n")[0],
-    "BigBoard sources: 1 configured clone, settings revision 1. Nothing collected yet. Fetching is off: BigBoard reads local tracking refs as they are.",
-  );
-  assert.equal(
-    sourcesText({ revision: 0, repositories: [] }, board({ collectedAt: null })),
-    "BigBoard sources: 0 configured clones, settings revision 0. Nothing collected yet. BigBoard fetches each clone's default branch when a board opens and on refresh.",
-  );
-});
 
 test("the board text uses singular forms, the local period, refresh progress and failed fetches", () => {
   assert.equal(
@@ -203,46 +135,6 @@ test("the board text uses singular forms, the local period, refresh progress and
   assert.match(
     boardText(busy),
     /12 recorded non-merge commits\. 0 commits have unknown line counts\. Coverage is complete\. Collecting Git history\. Git repositories checked 1\/2\. Could not be fetched at the last refresh, so these show their last fetched history: example\/widget\.$/,
-  );
-});
-
-test("the people listing ranks, marks new contributors, shows change and counts the rest", () => {
-  const result: PeopleResult = {
-    boardId: "b",
-    revision: 1,
-    snapshotId: "s",
-    query: { days: 7, repository: "example/widget", compare: true },
-    scope,
-    coverage: board().coverage,
-    people: [
-      person("Ada", 1, { newInPeriod: true, previousCommits: 0 }),
-      person("Grace", 4, { previousCommits: 6, repositories: ["example/other", "example/widget"] }),
-    ],
-    totalPeople: 3,
-    nextCursor: "next",
-  };
-  assert.equal(
-    peopleListText(result, "lines"),
-    [
-      `BigBoard people: example/widget, last 7 days, ${period}, ranked by lines changed.`,
-      "Coverage is complete.",
-      "",
-      "1. Ada <ada@example.invalid> (new): 1 commit (+1 vs 0 in the previous period), +10/-2, in example/widget",
-      "2. Grace <grace@example.invalid>: 4 commits (-2 vs 6 in the previous period), +10/-2, in example/other, example/widget",
-      "and 1 more contributor",
-    ].join("\n"),
-  );
-  assert.equal(
-    peopleListText(
-      {
-        ...result,
-        people: [],
-        totalPeople: 0,
-        query: { ...result.query, days: 1, repository: "all" },
-      },
-      "commits",
-    ),
-    `BigBoard people: all configured repositories, last 1 day, ${period}, ranked by commits.\nCoverage is complete.`,
   );
 });
 

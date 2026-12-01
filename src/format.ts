@@ -1,13 +1,5 @@
-import type { RefreshResult } from "./board-store";
 import { localMoment, zoneLabel } from "./calendar";
-import type {
-  ActivityDigest,
-  BoardMetric,
-  BoardSnapshot,
-  EvidenceResult,
-  PeopleResult,
-  SourceConfiguration,
-} from "./shared";
+import type { ActivityDigest, BoardSnapshot, EvidenceResult, PeopleResult } from "./shared";
 
 function count(value: number, noun: string, plural = `${noun}s`): string {
   return `${value} ${value === 1 ? noun : plural}`;
@@ -112,36 +104,4 @@ export function digestText(digest: ActivityDigest): string {
       );
   }
   return lines.join("\n");
-}
-export function peopleListText(people: PeopleResult, sort: BoardMetric): string {
-  const { query, scope } = people;
-  const lines = [
-    `BigBoard people: ${query.repository === "all" ? "all configured repositories" : query.repository}, last ${query.days} day${query.days === 1 ? "" : "s"}, ${scopeText(scope)}, ranked by ${sort === "lines" ? "lines changed" : "commits"}.`,
-    people.coverage.note,
-  ];
-  if (people.people.length) lines.push("");
-  for (const [index, person] of people.people.entries())
-    lines.push(
-      `${index + 1}. ${person.name} <${person.identity}>${person.newInPeriod ? " (new)" : ""}: ${count(person.commits, "commit")}${change(person.commits, person.previousCommits)}, +${person.additions}/-${person.deletions}, in ${person.repositories.join(", ")}`,
-    );
-  if (people.totalPeople > people.people.length)
-    lines.push(`and ${count(people.totalPeople - people.people.length, "more contributor")}`);
-  return lines.join("\n");
-}
-export function sourcesText(sources: SourceConfiguration, board: BoardSnapshot): string {
-  const count = sources.repositories.length;
-  const lines = [
-    `BigBoard sources: ${count} configured clone${count === 1 ? "" : "s"}, settings revision ${sources.revision}. ${board.collectedAt ? `Collected ${board.collectedAt}.` : "Nothing collected yet."} ${sources.fetch === false ? "Fetching is off: BigBoard reads local tracking refs as they are." : "BigBoard fetches each clone's default branch when a board opens and on refresh."}`,
-  ];
-  if (count) lines.push("");
-  for (const repo of sources.repositories) {
-    const coverage = board.coverage.repositories.find(value => value.repository === repo.id);
-    lines.push(
-      `- ${repo.id} (${repo.remote}/${repo.defaultBranch}) at ${repo.path}: ${coverage?.fetchedAt ? `last fetch recorded ${coverage.fetchedAt}` : "no fetch recorded"}${coverage?.fetchFailed ? "; the last fetch failed" : ""}`,
-    );
-  }
-  return lines.join("\n");
-}
-export function refreshText(refreshed: RefreshResult): string {
-  return `${refreshed.note} ${refreshed.repositoryCount} repositor${refreshed.repositoryCount === 1 ? "y" : "ies"} collected at ${refreshed.collectedAt}.${refreshed.joined ? " Joined a refresh that was already running." : ""}${refreshed.notFetched.length ? `\nNot fetched: ${refreshed.notFetched.join(", ")}.` : ""}`;
 }
