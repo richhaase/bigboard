@@ -1,3 +1,7 @@
+import { register } from "node:module";
+
+register("./png-loader.mjs", import.meta.url);
+
 for (const name of Object.keys(process.env)) {
   if (/^(?:BIGBOARD_|XDG_|GIT_)/.test(name)) delete process.env[name];
 }
