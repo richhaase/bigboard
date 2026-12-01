@@ -605,7 +605,7 @@ test("terminal commands print the same results as the matching tools without sav
   assert.match(printed, /\n {2}2 commits/);
   assert.match(
     printed,
-    /\nRepositories {2}commits · change · lines · contributors\n {2}example\/widget/,
+    /\nRepositories {2}commits · change · lines · contributors\n {2}example\/widget {2}/,
   );
   assert.notEqual(printed, `${summaryText}\n`);
   assert.deepEqual(
@@ -622,7 +622,10 @@ test("terminal commands print the same results as the matching tools without sav
     sources,
     /^BigBoard {2}2 sources\ncollected .* · fetches each default branch on open and refresh\n/,
   );
-  assert.match(sources, /\n {2}example\/widget {2}origin\/main {2}no fetch recorded {2}✓ {2}\S/);
+  assert.match(
+    sources,
+    /\nRepositories in example\n {2}other {3}origin\/main {2}no fetch recorded {2}✓ {2}\S+\n {2}widget {2}origin\/main/,
+  );
 
   const database = new DatabaseSync(join(stateDirectory, "boards.sqlite"), { readOnly: true });
   t.after(() => database.close());

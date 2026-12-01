@@ -177,9 +177,9 @@ test("the summary lays out totals, a chart and aligned tables", () => {
       "  Mon Nov 16                                             0",
       "  Tue Nov 17  █████████████▍                             4",
       "",
-      "Repositories  commits · change · lines · contributors",
-      "  example/widget  ████████████████  20  ▲ 8  +12K −300  2 people",
-      "  example/other   ██████▍            8  ±0   +400 −10   1 person",
+      "Repositories in example  commits · change · lines · contributors",
+      "  widget  ████████████████  20  ▲ 8  +12K −300  2 people",
+      "  other   ██████▍            8  ±0   +400 −10   1 person",
       "",
       "People  commits · change · lines",
       "  Ada          ████████████████  20  ▼ 5  +200 −20",
@@ -196,7 +196,7 @@ test("recent commits appear only on request, and a long period draws a sparkline
   const withCommits = renderSummary(digest(), plain, true);
   assert.match(
     withCommits,
-    /\n {2}example\/widget\n {4}Nov 16 {2}0123456 {2}Draw the chart in the terminal {2}Ada\n/,
+    /\n {2}widget\n {4}Nov 16 {2}0123456 {2}Draw the chart in the terminal {2}Ada\n/,
   );
   assert.doesNotMatch(renderSummary(digest(), plain), /0123456/);
   const month = digest({
@@ -327,10 +327,11 @@ test("the sources listing shows when each clone was fetched and what is wrong wi
       "BigBoard  4 sources",
       "collected 5m ago · fetches each default branch on open and refresh",
       "",
-      "  example/widget  origin/main     fetched 1h ago     ✓                ~/src/wid…",
-      "  example/other   upstream/trunk  fetched 7d ago     ✗ fetch failed   /srv/other",
-      "  example/third   origin/main     no fetch recorded  ! incomplete     /srv/third",
-      "  example/fourth  origin/main     no fetch recorded  · not collected  /srv/four…",
+      "Repositories in example",
+      "  widget  origin/main     fetched 1h ago     ✓                ~/src/widget",
+      "  other   upstream/trunk  fetched 7d ago     ✗ fetch failed   /srv/other",
+      "  third   origin/main     no fetch recorded  ! incomplete     /srv/third",
+      "  fourth  origin/main     no fetch recorded  · not collected  /srv/fourth",
     ].join("\n"),
   );
   assert.match(
@@ -554,5 +555,29 @@ test("bars, sparklines, numbers and ages are drawn consistently", () => {
   assert.deepEqual(
     [homeRelative(join(homedir(), "x")), homeRelative(homedir()), homeRelative("/srv/x")],
     ["~/x", "~", "/srv/x"],
+  );
+});
+
+test("repositories keep their full names when they do not share an owner", () => {
+  const mixed = digest({
+    coverage: { ...coverage, repositories: [covered("example/widget"), covered("sample/other")] },
+    repositories: [
+      { ...digest().repositories[0] },
+      { ...digest().repositories[1], repository: "sample/other" },
+    ],
+  });
+  const text = renderSummary(mixed, plain);
+  assert.match(
+    text,
+    /\nRepositories {2}commits · change · lines · contributors\n {2}example\/widget {2}/,
+  );
+  assert.match(text, /\n {2}sample\/other {4}/);
+  const single = digest({
+    coverage: { ...coverage, repositories: [covered("example/widget")] },
+    repositories: [digest().repositories[0]],
+  });
+  assert.match(
+    renderSummary(single, plain),
+    /\nRepositories {2}commits.*\n {2}example\/widget {2}/,
   );
 });

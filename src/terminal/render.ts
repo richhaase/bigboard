@@ -92,6 +92,15 @@ function lines(screen: Screen, additions: number, deletions: number): string {
   return `${paint(screen, `+${short(additions)}`, "green")} ${paint(screen, `−${short(deletions)}`, "red")}`;
 }
 
+function sharedOwner(repositories: string[]): string | null {
+  const owners = new Set(repositories.map(repository => repository.split("/")[0]));
+  return repositories.length > 1 && owners.size === 1 ? repositories[0].split("/")[0] : null;
+}
+
+function named(owner: string | null): (repository: string) => string {
+  return repository => (owner ? repository.slice(owner.length + 1) : repository);
+}
+
 function wrapped(screen: Screen, items: string[]): string[] {
   const separator = "  ·  ";
   const rows: string[][] = [[]];
@@ -206,20 +215,29 @@ export function renderSummary(digest: ActivityDigest, screen: Screen, commits = 
 
   if (digest.repositories.length) {
     const maximum = Math.max(...digest.repositories.map(repo => repo.commits));
+    const owner = sharedOwner(digest.coverage.repositories.map(repo => repo.repository));
+    const name = named(owner);
     const rows = digest.repositories.map(repo => [
-      repo.repository,
+      name(repo.repository),
       paint(screen, pad(bar(repo.commits, maximum, BAR_WIDTH), BAR_WIDTH), "cyan"),
       number(repo.commits),
       change(screen, repo.commits, repo.previousCommits),
       lines(screen, repo.additions, repo.deletions),
       paint(screen, plural(repo.people, "person", "people"), "dim"),
     ]);
-    out.push("", heading(screen, "Repositories", "commits · change · lines · contributors"));
+    out.push(
+      "",
+      heading(
+        screen,
+        owner ? `Repositories in ${owner}` : "Repositories",
+        "commits · change · lines · contributors",
+      ),
+    );
     out.push(...table(rows, [{ shrink: true }, {}, { align: "right" }, {}, {}, {}], screen));
     if (commits)
       for (const repo of digest.repositories) {
         if (!repo.recent.length) continue;
-        out.push("", paint(screen, `  ${repo.repository}`, "bold"));
+        out.push("", paint(screen, `  ${name(repo.repository)}`, "bold"));
         out.push(
           ...table(
             repo.recent.map(commit => [
@@ -341,6 +359,8 @@ export function renderSources(
       "",
       paint(screen, "  No repositories are configured. Ask your agent to set up BigBoard.", "dim"),
     ].join("\n");
+  const owner = sharedOwner(sources.repositories.map(repo => repo.id));
+  const name = named(owner);
   const rows = sources.repositories.map(repo => {
     const coverage = board.coverage.repositories.find(value => value.repository === repo.id);
     const state = coverage?.fetchFailed
@@ -351,7 +371,7 @@ export function renderSources(
           ? paint(screen, "✓", "green")
           : paint(screen, "· not collected", "dim");
     return [
-      repo.id,
+      name(repo.id),
       paint(screen, `${repo.remote}/${repo.defaultBranch}`, "dim"),
       coverage?.fetchedAt
         ? `fetched ${ago(coverage.fetchedAt, screen.now)}`
@@ -360,7 +380,9 @@ export function renderSources(
       homeRelative(repo.path),
     ];
   });
-  out.push("", ...table(rows, [{}, {}, {}, {}, { shrink: true }], screen));
+  if (owner) out.push("", heading(screen, `Repositories in ${owner}`));
+  else out.push("");
+  out.push(...table(rows, [{}, {}, {}, {}, { shrink: true }], screen));
   return out.join("\n");
 }
 
