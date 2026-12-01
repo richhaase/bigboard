@@ -155,8 +155,9 @@ to inspect the commits behind the selection.
 
 Git activity counts non-merge commits reachable from each clone's
 remote-tracking default branch, by author date. A commit found in two
-selected repositories counts once per repository. Line totals use all changed
-files; a commit that touches a binary file has unknown line counts.
+selected repositories counts once per repository. Line totals count the text
+files a commit changed; binary files such as images have no lines and add
+nothing.
 
 ### Fetching
 

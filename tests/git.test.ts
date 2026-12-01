@@ -103,7 +103,7 @@ test("history uses the remote default revision and author dates without changing
   assert.equal(await readFile(join(repo.directory, ".git", "config"), "utf8"), config);
 });
 
-test("literal filenames and rename records survive numstat while binary lines remain unknown", async t => {
+test("literal filenames and rename records survive numstat and a binary file adds no lines", async t => {
   const repo = await fixture(t);
   const original = "name\twith\nline.txt",
     renamed = "renamed\nname.txt";
@@ -119,10 +119,11 @@ test("literal filenames and rename records survive numstat while binary lines re
   assert.equal(result.records.find(record => record.sha === initial)?.files[0].path, original);
   assert.equal(result.records.find(record => record.sha === rename)?.files[0].path, renamed);
   assert.equal(result.records.find(record => record.sha === rename)?.additions, 0);
-  assert.equal(result.records.find(record => record.sha === binary)?.additions, null);
+  assert.equal(result.records.find(record => record.sha === binary)?.additions, 0);
   assert.equal(result.records.find(record => record.sha === binary)?.files[0].path, "binary.dat");
-  assert.equal(result.linesComplete, false);
-  assert.match(result.error ?? "", /Binary/);
+  assert.equal(result.records.find(record => record.sha === binary)?.files[0].additions, null);
+  assert.equal(result.linesComplete, true);
+  assert.equal(result.error, null);
 });
 
 test("mailmap comes from the scanned revision rather than dirty worktree data", async t => {
@@ -169,10 +170,10 @@ test("large commits retain 25 paths and account for changes outside the sample",
     paths.slice(0, 25),
   );
   assert.equal(binary.filesTruncated, true);
-  assert.equal(binary.additions, null);
-  assert.equal(binary.deletions, null);
-  assert.equal(result.linesComplete, false);
-  assert.match(result.error ?? "", /Binary/);
+  assert.equal(binary.additions, 26);
+  assert.equal(binary.deletions, 26);
+  assert.equal(result.linesComplete, true);
+  assert.equal(result.error, null);
 });
 
 test("partial clones expose unknown lines and unavailable default refs never use HEAD", async t => {

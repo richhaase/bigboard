@@ -306,6 +306,7 @@ test("the sources listing shows when each clone was fetched and what is wrong wi
       { id: "example/other", path: "/srv/other", remote: "upstream", defaultBranch: "trunk" },
       { id: "example/third", path: "/srv/third", remote: "origin", defaultBranch: "main" },
       { id: "example/fourth", path: "/srv/fourth", remote: "origin", defaultBranch: "main" },
+      { id: "example/fifth", path: "/srv/fifth", remote: "origin", defaultBranch: "main" },
     ],
   };
   const board = {
@@ -321,25 +322,33 @@ test("the sources listing shows when each clone was fetched and what is wrong wi
           fetchedAt: null,
         }),
         covered("example/fourth", { revision: null, fetchedAt: null }),
+        covered("example/fifth", {
+          linesComplete: false,
+          errors: ["Some commit line evidence could not be collected within the scan limits."],
+        }),
       ],
     },
   } as BoardSnapshot;
   assert.equal(
     renderSources(sources, board, plain),
     [
-      "BigBoard  4 sources",
+      "BigBoard  5 sources",
       "collected 5m ago · fetches each default branch on open and refresh",
       "",
       "Repositories in example",
-      "  widget  origin/main     fetched 1h ago     ✓                ~/src/widget",
-      "  other   upstream/trunk  fetched 7d ago     ✗ fetch failed   /srv/other",
-      "  third   origin/main     no fetch recorded  ! incomplete     /srv/third",
-      "  fourth  origin/main     no fetch recorded  · not collected  /srv/fourth",
+      "  widget  origin/main     fetched 1h ago     ✓                     ~/src/widget",
+      "  other   upstream/trunk  fetched 7d ago     ✗ fetch failed        /srv/other",
+      "  third   origin/main     no fetch recorded  ! history incomplete  /srv/third",
+      "  fourth  origin/main     no fetch recorded  · not collected       /srv/fourth",
+      "  fifth   origin/main     fetched 1h ago     ! lines incomplete    /srv/fifth",
+      "",
+      "! third: Shallow clone.",
+      "! fifth: Some commit line evidence could not be collected within the scan limits.",
     ].join("\n"),
   );
   assert.match(
     renderSources({ ...sources, fetch: false }, { ...board, collectedAt: null }, plain),
-    /^BigBoard {2}4 sources\nnothing collected yet · fetching is off\n/,
+    /^BigBoard {2}5 sources\nnothing collected yet · fetching is off\n/,
   );
 });
 
