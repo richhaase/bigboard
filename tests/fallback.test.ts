@@ -8,7 +8,7 @@ import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import type { JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
 import { JSDOM, VirtualConsole } from "jsdom";
 import { BoardStore } from "../src/core";
-import { embedPanelData, MAX_PANEL_DATA_LENGTH, panelDataFromHtml } from "../src/panel-data";
+import { embedPanelData, MAX_PANEL_DATA_LENGTH, PANEL_DATA_CLOSE, PANEL_DATA_OPEN, panelDataFromHtml } from "../src/panel-data";
 import { BOARD_RESOURCE_URI, PERIOD_DAYS, type ActivityRecord, type BoardSnapshot, type ConfiguredRepository, type EvidenceResult, type PanelWorkspace, type PeopleResult, type SelectionContext } from "../src/shared";
 import { FallbackBridge, LocalBoard } from "../src/ui/fallback";
 import { BoardController, OPENING_WAIT_MILLISECONDS, type BoardBridge, type ToolResult } from "../src/ui/controller";
@@ -29,10 +29,13 @@ function records(repository: string, offset: number): ActivityRecord[] {
   });
 }
 
-async function collected(t: TestContext) {
+async function collected(t: TestContext, timezone = "UTC") {
   const directory = await mkdtemp(join(tmpdir(), "bigboard-fallback-"));
   const store = new BoardStore(directory, {
     now: () => NOW,
+    timezone: () => timezone,
+    fetchRepository: async () => true,
+    probeRepository: async () => ({ revision: "a".repeat(40), fetchedAt: null }),
     describeRepository: async path => repos.find(repo => repo.path === path)!,
     collectGitHistory: async repository => ({ repository, revision: "a".repeat(40), ref: "refs/remotes/origin/main", shallow: false, partial: false, complete: true, linesComplete: true, records: records(repository.id, repository === repos[0] ? 0 : 500), error: null }),
   });
@@ -53,10 +56,13 @@ async function waitFor(predicate: () => boolean, description: string): Promise<v
 const comparable = (snapshot: BoardSnapshot) => ({ ...snapshot, snapshotId: null, revision: null, updatedAt: null, refresh: null, unsaved: undefined });
 const structured = <T>(result: ToolResult): T => { assert.notEqual(result.isError, true, JSON.stringify(result.content)); return result.structuredContent as T; };
 
-test("local projections match the server for every filter, page, person and interval", async t => {
-  const store = await collected(t);
+for (const timezone of ["UTC", "America/Denver", "Australia/Lord_Howe", "Pacific/Kiritimati"]) test(`local projections match the server for every filter, page, person and interval in ${timezone}`, async t => {
+  const store = await collected(t, timezone);
   const opened = await store.open();
-  const local = new LocalBoard(opened, store.panelWorkspace());
+  assert.equal(opened.scope.timezone, timezone);
+  const embedded = panelDataFromHtml(embedPanelData(`${PANEL_DATA_OPEN}null${PANEL_DATA_CLOSE}`, store.panelWorkspace()));
+  assert.equal(embedded?.timezone, timezone);
+  const local = new LocalBoard(opened, timezone === "UTC" ? store.panelWorkspace() : embedded!);
   let revision = opened.revision;
   for (const days of PERIOD_DAYS) for (const repository of ["all", repos[0].id]) for (const compare of [false, true]) {
     const server = await store.update(opened.boardId, revision, { days, repository, compare });

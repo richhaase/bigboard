@@ -39,7 +39,10 @@ function offset(instant: number, timezone: string): number {
 
 function instantAt(timezone: string, year: number, month: number, day: number, hour = 0, minute = 0, second = 0): number {
   const wall = Date.UTC(year, month - 1, day, hour, minute, second);
-  return wall - offset(wall - offset(wall, timezone), timezone);
+  const first = wall - offset(wall, timezone);
+  const settled = wall - offset(first, timezone);
+  const shows = (instant: number) => instant + offset(instant, timezone) === wall;
+  return first === settled || shows(settled) ? settled : shows(first) ? first : Math.max(first, settled);
 }
 
 function startOfDay(instant: number, timezone: string, addDays = 0): number {
@@ -48,8 +51,8 @@ function startOfDay(instant: number, timezone: string, addDays = 0): number {
 }
 
 function startOfHour(instant: number, timezone: string): number {
-  const [year, month, day, hour] = wallTime(instant, timezone);
-  return instantAt(timezone, year, month, day, hour);
+  const local = instant + offset(instant, timezone);
+  return instant - ((local % HOUR) + HOUR) % HOUR;
 }
 
 function shiftDays(instant: number, timezone: string, days: number): number {
@@ -72,11 +75,15 @@ export function intervalFor(days: number): BucketInterval {
 export function periodFor(days: number, until: string, timezone: string): Period {
   const end = Date.parse(until);
   const since = days === 1 ? startOfHour(end - 1, timezone) - 23 * HOUR : startOfDay(end - 1, timezone, 1 - days);
-  return { since: iso(since), until, previousSince: iso(shiftDays(since, timezone, -days)), previousUntil: iso(shiftDays(end, timezone, -days)) };
+  return { since: iso(since), until, previousSince: iso(onePeriodEarlier(since, days, timezone)), previousUntil: iso(onePeriodEarlier(end, days, timezone)) };
+}
+
+function onePeriodEarlier(instant: number, days: number, timezone: string): number {
+  return days === 1 ? instant - 24 * HOUR : shiftDays(instant, timezone, -days);
 }
 
 export function previousEdge(edge: Edge, days: number, timezone: string): Edge {
-  return { start: iso(shiftDays(Date.parse(edge.start), timezone, -days)), end: iso(shiftDays(Date.parse(edge.end), timezone, -days)) };
+  return { start: iso(onePeriodEarlier(Date.parse(edge.start), days, timezone)), end: iso(onePeriodEarlier(Date.parse(edge.end), days, timezone)) };
 }
 
 export function calendarEdges(since: string, until: string, interval: BucketInterval, timezone: string): Edge[] {
