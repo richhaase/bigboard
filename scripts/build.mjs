@@ -41,13 +41,13 @@ await writeFile(
   `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>BigBoard activity</title><style>${css}</style></head><body><div id="root"></div><script type="application/json" id="bigboard-data">null</script><script>${js}</script></body></html>\n`,
 );
 
-const packages = new Set();
+const directories = new Set();
 for (const input of [...Object.keys(server.metafile.inputs), ...Object.keys(ui.metafile.inputs)]) {
-  const match = input.match(/^(node_modules\/(?:@[^/]+\/)?[^/]+)\//);
-  if (match) packages.add(match[1]);
+  const match = input.match(/^(.*node_modules\/(?:@[^/]+\/)?[^/]+)\//);
+  if (match) directories.add(match[1]);
 }
-const licenses = [];
-for (const directory of [...packages].sort()) {
+const bundled = new Map();
+for (const directory of directories) {
   const packageRoot = join(root, directory);
   const info = JSON.parse(await readFile(join(packageRoot, "package.json"), "utf8"));
   const names = (await readdir(packageRoot)).filter(name => /^licen[sc]e(?:\.|$)/i.test(name));
@@ -55,8 +55,11 @@ for (const directory of [...packages].sort()) {
   const texts = await Promise.all(
     names.sort().map(name => readFile(join(packageRoot, name), "utf8")),
   );
-  licenses.push(`${info.name} ${info.version}\n${texts.join("\n")}`);
+  bundled.set(`${info.name} ${info.version}`, texts.join("\n"));
 }
+const licenses = [...bundled.keys()]
+  .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+  .map(key => `${key}\n${bundled.get(key)}`);
 await writeFile(
   join(outdir, "THIRD_PARTY_LICENSES.txt"),
   `${licenses.join("\n\n--------------------\n\n")}\n`,

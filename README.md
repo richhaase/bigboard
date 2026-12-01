@@ -33,7 +33,7 @@ Homebrew installs Node if needed and puts a `bigboard` command on your
 refresh the skills.
 
 Without Homebrew, BigBoard runs from the committed bundle in a checkout of
-this repository. It needs no compiler, `npm install`, or install script:
+this repository. It needs no compiler, package install, or install script:
 
 ```sh
 git clone https://github.com/richhaase/bigboard.git
@@ -385,12 +385,12 @@ Run `bigboard doctor` first.
 
 ```sh
 fnm install
-fnm exec npm ci
-fnm exec npm run check
+fnm exec pnpm install
+fnm exec pnpm run check
 ```
 
-`npm run check` typechecks, checks formatting and lint rules with Biome,
-rebuilds the bundle, and runs the tests. `npm run format` applies the
+`pnpm run check` typechecks, checks formatting and lint rules with Biome,
+rebuilds the bundle, and runs the tests. `pnpm run format` applies the
 formatting and the safe lint fixes. Tests run
 with `TZ=UTC`, use temporary Git repositories and state, and do not reach the
 network. `bundle/server.cjs`, `bundle/board.html`, and the bundled third-party
@@ -413,12 +413,12 @@ they keep their IDs and period, and their repository filter resets to all.
 
 ### Releasing
 
-A release is a version tag on `main`. Raise `version` in `package.json` and
-the lockfile in a pull request, then tag the merged commit `vX.Y.Z`. The
+A release is a version tag on `main`. Raise `version` in `package.json` in a
+pull request, then tag the merged commit `vX.Y.Z`. The
 Release workflow then:
 
 - checks the tag matches the version and is on `main`;
-- runs `npm run check` on the tagged code and rejects bundle drift;
+- runs `pnpm run check` on the tagged code and rejects bundle drift;
 - creates the GitHub release if it does not exist;
 - downloads the published archive, checks it runs and reports the version;
 - writes `Formula/bigboard.rb` in `richhaase/homebrew-tap` with that

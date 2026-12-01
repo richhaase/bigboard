@@ -6,7 +6,7 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["**", "!bundle", "!package-lock.json"]
+    "includes": ["**", "!bundle", "!pnpm-lock.yaml"]
   },
   "formatter": {
     "indentStyle": "space",

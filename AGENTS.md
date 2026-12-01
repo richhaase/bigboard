@@ -10,13 +10,16 @@ and the tool descriptions against the code when behaviour changes.
 ## Development and distribution
 
 - Run Node commands here with `fnm exec` using `.node-version`.
-- Keep `package.json` and the lockfile version in step.
+- The version lives in `package.json` alone.
 - Rebuild and commit `bundle/server.cjs`, `bundle/board.html`, and bundled
   third-party licenses. Running the program requires no compiler, dependency
   download, or install script.
-- Run `fnm exec npm run check` to typecheck, lint, build, and test the bundled
+- Use pnpm, at the version in `packageManager`; `pnpm-lock.yaml` is the
+  lockfile and `pnpm-workspace.yaml` records that no dependency may run an
+  install script.
+- Run `fnm exec pnpm run check` to typecheck, lint, build, and test the bundled
   stdio server, terminal commands, and rendered app. Biome formats and lints;
-  run `fnm exec npm run format` before committing. Lint warnings mark known
+  run `fnm exec pnpm run format` before committing. Lint warnings mark known
   debt to remove, never to add to; do not silence a rule with a comment. Record actual desktop-host
   verification separately from protocol and rendered-bridge tests; claim a
   rendered host outcome only when observed.

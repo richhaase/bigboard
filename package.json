@@ -12,14 +12,14 @@
   "engines": {
     "node": ">=24"
   },
+  "packageManager": "pnpm@12.25.1",
   "scripts": {
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "biome ci .",
     "format": "biome check --write .",
-    "pretest": "npm run build",
-    "test": "TZ=UTC tsx --import ./tests/helpers/environment.ts --test tests/*.test.ts",
-    "check": "npm run typecheck && npm run lint && npm test"
+    "test": "node scripts/build.mjs && TZ=UTC tsx --import ./tests/helpers/environment.ts --test tests/*.test.ts",
+    "check": "pnpm run typecheck && pnpm run lint && pnpm run test"
   },
   "dependencies": {
     "@modelcontextprotocol/ext-apps": "1.7.5",
