@@ -6,10 +6,10 @@ import {
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
+import { boardText, digestText, evidenceText, peopleText } from "./agent-text";
 import type { BoardStore } from "./board-store";
 import { BIGBOARD_ICON_DATA_URL } from "./branding";
 import { describeError } from "./errors";
-import { boardText, digestText, evidenceText, peopleText } from "./format";
 import { embedPanelData } from "./panel-data";
 import {
   APP_VERSION,
@@ -86,10 +86,10 @@ export function createBigboardServer(html: string, store: BoardStore): McpServer
     {
       title: "Open BigBoard",
       description: `Open Activity or People for configured repositories. Omit board_id for an independent board or provide its exact ID to reopen it. Opening first fetches each clone's default branch from its remote, unless it was fetched in the last ${FETCH_INTERVAL_MINUTES} minutes or fetching is off, then collects the clones that changed, so the board opens current. This usually takes a few seconds and is limited to about ${OPEN_WAIT_SECONDS} seconds. It is skipped when the server runs with BIGBOARD_AUTO_REFRESH=0 and within ten minutes of a refresh that failed or was cancelled. Clones that cannot be fetched keep their last fetched history and are marked in the board's coverage. When nothing has been collected or the collection is over ${AUTO_REFRESH_HOURS} hours old, opening starts a background fetch and collection; read_board shows its progress.`,
-      inputSchema: {
+      inputSchema: z.strictObject({
         board_id: boardId.optional(),
         view: z.enum(["activity", "people"]).optional(),
-      },
+      }),
       annotations: { ...annotations, readOnlyHint: false, openWorldHint: true },
       _meta: { ui: { resourceUri: BOARD_RESOURCE_URI, visibility: ["model", "app"] } },
     },
@@ -105,7 +105,7 @@ export function createBigboardServer(html: string, store: BoardStore): McpServer
       title: "Read BigBoard",
       description:
         "Read the board snapshot and Git collection progress. Pass known_snapshot_id while polling to receive only the current progress when the snapshot matches.",
-      inputSchema: { board_id: boardId, known_snapshot_id: z.string().optional() },
+      inputSchema: z.strictObject({ board_id: boardId, known_snapshot_id: z.string().optional() }),
       annotations,
       _meta: { ui: { visibility: ["model", "app"] } },
     },
@@ -124,7 +124,7 @@ export function createBigboardServer(html: string, store: BoardStore): McpServer
       title: "Update BigBoard view",
       description:
         "Change this board's viewing filters and comparison using its latest expected_revision. Repository must be all or an ID in list_sources. Viewing changes never change collected repositories or perform network requests.",
-      inputSchema: {
+      inputSchema: z.strictObject({
         board_id: boardId,
         expected_revision: z.number().int().positive(),
         days: z
@@ -135,7 +135,7 @@ export function createBigboardServer(html: string, store: BoardStore): McpServer
           ),
         repository: z.string().min(1).optional(),
         compare: z.boolean().optional(),
-      },
+      }),
       annotations: { ...annotations, readOnlyHint: false },
       _meta: { ui: { visibility: ["model", "app"] } },
     },
@@ -231,6 +231,7 @@ export function createBigboardServer(html: string, store: BoardStore): McpServer
           .describe("Compare with the preceding equal period. Defaults to true."),
       }),
       annotations,
+      _meta: { ui: { visibility: ["model"] } },
     },
     ({ days, repository, compare }) =>
       toolResult(() => store.digest(days ?? 7, repository ?? "all", compare ?? true), digestText),
@@ -249,6 +250,7 @@ export function createBigboardServer(html: string, store: BoardStore): McpServer
           .describe("Absolute folders to search, such as a source directory."),
       }),
       annotations,
+      _meta: { ui: { visibility: ["model"] } },
     },
     ({ roots }) => toolResult(() => store.discover(roots)),
   );
@@ -258,8 +260,9 @@ export function createBigboardServer(html: string, store: BoardStore): McpServer
       title: "List BigBoard sources",
       description:
         "Read the saved repository selection, its revision, and whether fetching is off (fetch: false). Paths refer to existing local clones, separate from each board's saved viewing filters.",
-      inputSchema: {},
+      inputSchema: z.strictObject({}),
       annotations,
+      _meta: { ui: { visibility: ["model"] } },
     },
     () => toolResult(() => store.sources()),
   );
@@ -269,22 +272,26 @@ export function createBigboardServer(html: string, store: BoardStore): McpServer
       title: "Configure BigBoard sources",
       description:
         "Change the saved repository selection. Use add_paths and remove (repository IDs) to adjust it, paths to replace it entirely, or import_native:true to copy native BigBoard selected repositories read-only. Pass fetch:false to stop BigBoard fetching clones, or fetch:true to resume; on its own it keeps collected data. Pass expected_revision from list_sources to avoid overwriting changed settings. Any call that sets the selection clears collected data, even when the selection ends up the same, and returns boards filtered to a removed repository to all repositories. Configuring never fetches or modifies clones.",
-      inputSchema: {
+      inputSchema: z.strictObject({
         paths: z.array(z.string().min(1)).max(100).optional(),
         add_paths: z.array(z.string().min(1)).max(100).optional(),
         remove: z.array(z.string().min(1)).max(100).optional(),
         import_native: z.boolean().optional(),
         fetch: z.boolean().optional(),
         expected_revision: z.number().int().nonnegative().optional(),
-      },
+      }),
       annotations: { ...annotations, readOnlyHint: false },
+      _meta: { ui: { visibility: ["model"] } },
     },
     ({ paths, add_paths, remove, import_native, fetch, expected_revision }) =>
       toolResult(() =>
-        store.configure(paths, import_native === true, expected_revision, {
-          ...(add_paths === undefined ? {} : { add: add_paths }),
-          ...(remove === undefined ? {} : { remove }),
-          ...(fetch === undefined ? {} : { fetch }),
+        store.configure({
+          paths,
+          importNative: import_native,
+          add: add_paths,
+          remove,
+          fetch,
+          expectedRevision: expected_revision,
         }),
       ),
   );
@@ -293,7 +300,7 @@ export function createBigboardServer(html: string, store: BoardStore): McpServer
     {
       title: "Refresh BigBoard sources",
       description: `Fetch each configured clone's default branch from its remote into its remote-tracking ref, unless fetching is off, then collect ${COLLECTION_DAYS} days of Git history by author date from those refs. Fetching never prompts and changes no local branch, working tree, index or Git config. Saves the collection time and coverage, and lists clones that could not be fetched in notFetched. May take up to 150 seconds. If this server or another BigBoard process is already collecting the current sources, waits for that collection and returns its result with joined:true instead of starting another. Use read_board or request MCP progress notifications to track the refresh.`,
-      inputSchema: {},
+      inputSchema: z.strictObject({}),
       annotations: { ...annotations, readOnlyHint: false, openWorldHint: true },
       _meta: { ui: { visibility: ["model", "app"] } },
     },

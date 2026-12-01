@@ -77,13 +77,8 @@ export class BoardStore {
     return this.settings.discover(roots);
   }
 
-  configure(
-    paths: string[] | undefined,
-    importNative: boolean,
-    expectedRevision?: number,
-    changes: SourceChanges = {},
-  ): Promise<SourceConfiguration> {
-    return this.settings.configure(paths, importNative, expectedRevision, changes);
+  configure(changes: SourceChanges): Promise<SourceConfiguration> {
+    return this.settings.configure(changes);
   }
 
   refresh(signal?: AbortSignal, onProgress?: ProgressListener): Promise<RefreshResult> {

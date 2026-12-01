@@ -4,9 +4,9 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { type TestContext, test } from "node:test";
+import { digestText } from "../src/agent-text";
 import { BoardError, BoardStore, SCHEMA_VERSION } from "../src/board-store";
 import { describeError } from "../src/errors";
-import { digestText } from "../src/format";
 import type {
   ActivityRecord,
   ConfiguredRepository,
@@ -190,10 +190,13 @@ test("source settings use independent revisions and reads or viewing filters nev
   assert.equal(board.configuration.needsRefresh, true);
   assert.equal(board.coverage.complete, false);
   await assert.rejects(store.refresh(), code("sources_required"));
-  const configured = await store.configure(undefined, true, 0);
+  const configured = await store.configure({ importNative: true, expectedRevision: 0 });
   assert.equal(configured.repositories.length, 2);
   assert.equal(data.calls.native, 1);
-  await assert.rejects(open().configure([repos[0].path], false, 0), code("configuration_conflict"));
+  await assert.rejects(
+    open().configure({ paths: [repos[0].path], expectedRevision: 0 }),
+    code("configuration_conflict"),
+  );
   const changed = await store.update(board.boardId, board.revision, {
     repository: repos[0].id,
     compare: true,
@@ -205,7 +208,10 @@ test("source settings use independent revisions and reads or viewing filters nev
     () => store.update(changed.boardId, changed.revision, { repository: "example/missing" }),
     code("repository_not_configured"),
   );
-  await assert.rejects(store.configure([], true, configured.revision), code("invalid_sources"));
+  await assert.rejects(
+    store.configure({ paths: [], importNative: true, expectedRevision: configured.revision }),
+    code("invalid_sources"),
+  );
 });
 
 test("refresh supplies real records, exact half-open dates, comparison, and independent repository filters", async t => {
@@ -217,7 +223,7 @@ test("refresh supplies real records, exact half-open dates, comparison, and inde
     commit(repos[0].id, 3, NOW.toISOString()),
     commit(repos[0].id, 4, "2026-11-10T12:00:00.000Z"),
   ]);
-  await store.configure([repos[0].path], false, 0);
+  await store.configure({ paths: [repos[0].path], expectedRevision: 0 });
   const opened = await store.open();
   await store.refresh();
   const board = await store.update(opened.boardId, opened.revision, { compare: true });
@@ -236,7 +242,7 @@ test("refresh supplies real records, exact half-open dates, comparison, and inde
 
 test("refresh invalidates old selection snapshots while filters remain independent", async t => {
   const { store, data } = await installation(t);
-  await store.configure(undefined, true, 0);
+  await store.configure({ importNative: true, expectedRevision: 0 });
   await store.refresh();
   const first = await store.open(),
     second = await store.open();
@@ -261,7 +267,7 @@ test("refresh invalidates old selection snapshots while filters remain independe
 
 test("restarted stores preserve Git evidence, snapshots and board queries", async t => {
   const { store, open } = await installation(t);
-  await store.configure(undefined, true, 0);
+  await store.configure({ importNative: true, expectedRevision: 0 });
   await store.refresh();
   const initial = await store.open();
   const changed = await store.update(initial.boardId, initial.revision, {
@@ -289,7 +295,7 @@ test("unknown line evidence remains a lower bound with explicit coverage gaps", 
       files: [],
     },
   ]);
-  await store.configure([repos[0].path], false, 0);
+  await store.configure({ paths: [repos[0].path], expectedRevision: 0 });
   await store.refresh();
   const board = await store.open();
   assert.equal(board.totals.commits, 1);
@@ -301,7 +307,7 @@ test("unknown line evidence remains a lower bound with explicit coverage gaps", 
 
 test("a configuration change rejects an in-flight old refresh", async t => {
   const { store, data } = await installation(t);
-  const configuration = await store.configure([repos[0].path], false, 0);
+  const configuration = await store.configure({ paths: [repos[0].path], expectedRevision: 0 });
   let release!: () => void;
   let started!: () => void;
   const waiting = new Promise<void>(resolve => {
@@ -317,7 +323,7 @@ test("a configuration change rejects an in-flight old refresh", async t => {
   const refresh = store.refresh();
   await entered;
   const joined = store.refresh();
-  await store.configure([repos[1].path], false, configuration.revision);
+  await store.configure({ paths: [repos[1].path], expectedRevision: configuration.revision });
   release();
   await assert.rejects(refresh, code("refresh_superseded"));
   await assert.rejects(joined, code("refresh_superseded"));
@@ -333,7 +339,7 @@ test("paged evidence is complete, stable, and scoped to its snapshot", async t =
       commit(repos[0].id, index, new Date(NOW.getTime() - 3_600_000 - index * 1000).toISOString()),
     ),
   );
-  await store.configure([repos[0].path], false, 0);
+  await store.configure({ paths: [repos[0].path], expectedRevision: 0 });
   await store.refresh();
   const board = await store.open();
   const records: string[] = [];
@@ -374,7 +380,7 @@ test("paged evidence is complete, stable, and scoped to its snapshot", async t =
 
 test("cancelled refresh retains Git evidence and its snapshot", async t => {
   const { store, data } = await installation(t);
-  await store.configure([repos[0].path], false, 0);
+  await store.configure({ paths: [repos[0].path], expectedRevision: 0 });
   await store.refresh();
   const initial = await store.open();
   let release!: () => void;
@@ -432,7 +438,7 @@ test("old demo boards migrate to real source scope without recreating fixture ev
 
 test("independent SQLite stores enforce board CAS and reset removed repository filters", async t => {
   const { store, open } = await installation(t);
-  await store.configure(undefined, true, 0);
+  await store.configure({ importNative: true, expectedRevision: 0 });
   const initial = await store.open();
   const another = open();
   const succeeded = (update: () => unknown) => {
@@ -449,7 +455,7 @@ test("independent SQLite stores enforce board CAS and reset removed repository f
   ];
   assert.deepEqual(outcomes, [true, false], "only the first writer's revision should win");
   const current = await store.read(initial.boardId);
-  await store.configure([], false, store.sources().revision);
+  await store.configure({ paths: [], expectedRevision: store.sources().revision });
   const removed = await store.read(initial.boardId);
   assert.equal(removed.query.repository, "all");
   assert.equal(removed.revision, current.revision + 1);
@@ -480,7 +486,7 @@ test("People groups commits by mailmapped email within the date and repository s
     { ...commit(repos[0].id, 6, "2026-11-15T09:00:00.000Z"), contributor: "Same Name", email: "" },
     { ...commit(repos[0].id, 7, "2026-11-14T09:00:00.000Z"), contributor: "Same Name", email: "" },
   ]);
-  await store.configure(undefined, true, 0);
+  await store.configure({ importNative: true, expectedRevision: 0 });
   await store.refresh();
   const board = await store.open();
   const git = await store.people(board.boardId, board.snapshotId);
@@ -514,7 +520,7 @@ test("People pages after aggregation and binds cursors to the endpoint and snaps
       email: `contributor-${String(index).padStart(2, "0")}@example.invalid`,
     })),
   );
-  await store.configure([repos[0].path], false, 0);
+  await store.configure({ paths: [repos[0].path], expectedRevision: 0 });
   await store.refresh();
   const board = await store.open();
   const first = await store.people(board.boardId, board.snapshotId);
@@ -542,7 +548,7 @@ test("People pages after aggregation and binds cursors to the endpoint and snaps
 
 test("refresh progress is shared across stores without changing an in-flight evidence snapshot", async t => {
   const { store, data, open } = await installation(t);
-  await store.configure(undefined, true, 0);
+  await store.configure({ importNative: true, expectedRevision: 0 });
   const gates = repos.map(() => deferred());
   const collectGit = data.dependencies.collectGitHistory;
   data.dependencies.collectGitHistory = async (repository, options) => {
@@ -597,7 +603,7 @@ test("refresh progress is shared across stores without changing an in-flight evi
 
 test("superseded refresh callbacks cannot replace newer progress or source settings", async t => {
   const { store, data } = await installation(t);
-  const configuration = await store.configure([repos[0].path], false, 0);
+  const configuration = await store.configure({ paths: [repos[0].path], expectedRevision: 0 });
   const board = await store.open();
   const entered = deferred(),
     gate = deferred();
@@ -622,13 +628,13 @@ test("superseded refresh callbacks cannot replace newer progress or source setti
   gate.resolve();
   await rejected;
   assert.deepEqual((await another.read(board.boardId)).refresh, current.refresh);
-  await another.configure([repos[1].path], false, configuration.revision);
+  await another.configure({ paths: [repos[1].path], expectedRevision: configuration.revision });
   assert.equal((await another.read(board.boardId)).refresh, null);
 });
 
 test("cancelled and abandoned refreshes expose terminal progress without replacing collected evidence", async t => {
   const { store, data, open } = await installation(t);
-  await store.configure([repos[0].path], false, 0);
+  await store.configure({ paths: [repos[0].path], expectedRevision: 0 });
   await store.refresh();
   const board = await store.open();
   const entered = deferred(),
@@ -668,7 +674,7 @@ test("unchanged polls skip the saved collection and detect cross-store filter an
   const { store, open, directory } = await installation(t);
   const reader = open();
   const initial = await store.open();
-  await store.configure(undefined, true, 0);
+  await store.configure({ importNative: true, expectedRevision: 0 });
   const configured = await store.read(initial.boardId);
   assert.deepEqual(await reader.read(initial.boardId, initial.snapshotId), configured);
   const edited = await store.update(initial.boardId, initial.revision, { days: 14 });
@@ -702,7 +708,7 @@ test("existing mixed collections expose their Git evidence with bounded file lis
       filesTruncated: true,
     },
   ]);
-  await store.configure(undefined, true, 0);
+  await store.configure({ importNative: true, expectedRevision: 0 });
   await store.refresh();
   const board = await store.open();
   const db = new DatabaseSync(join(directory, "boards.sqlite"));
@@ -734,10 +740,7 @@ test("existing mixed collections expose their Git evidence with bounded file lis
 
 test("periods use hourly, daily and weekly intervals that cover the window without gaps", async t => {
   const { store } = await installation(t);
-  await store.configure(
-    repos.map(repo => repo.path),
-    false,
-  );
+  await store.configure({ paths: repos.map(repo => repo.path) });
   await store.refresh();
   let board = await store.open();
   for (const [days, interval, count] of [
@@ -774,10 +777,7 @@ test("periods use hourly, daily and weekly intervals that cover the window witho
 
 test("history collected for a shorter window is reported instead of shown as zero activity", async t => {
   const { store, directory } = await installation(t);
-  await store.configure(
-    repos.map(repo => repo.path),
-    false,
-  );
+  await store.configure({ paths: repos.map(repo => repo.path) });
   await store.refresh();
   const since = new Date(NOW.getTime() - 28 * DAY).toISOString();
   const database = new DatabaseSync(join(directory, "boards.sqlite"));
@@ -824,7 +824,7 @@ test("series, new contributors and most-changed areas describe the same period a
     },
     { ...commit(repos[0].id, 4, at(20)), email: "veteran@example.invalid" },
   ]);
-  await store.configure(undefined, true, 0);
+  await store.configure({ importNative: true, expectedRevision: 0 });
   await store.refresh();
   const board = await store.open();
   assert.equal(board.buckets.length, 7);
@@ -880,7 +880,7 @@ test("series, new contributors and most-changed areas describe the same period a
 
 test("a digest answers what happened without a board and rejects scopes it cannot cover", async t => {
   const { store } = await installation(t);
-  await store.configure(undefined, true, 0);
+  await store.configure({ importNative: true, expectedRevision: 0 });
   assert.equal((await store.digest(7, "all", true)).collectedAt, null);
   await store.refresh();
   const digest = await store.digest(10, repos[0].id, true);
@@ -909,27 +909,31 @@ test("a digest answers what happened without a board and rejects scopes it canno
 
 test("sources can be adjusted by adding paths and removing repositories without restating the rest", async t => {
   const { store, data } = await installation(t);
-  const first = await store.configure(undefined, false, 0, { add: [repos[0].path] });
+  const first = await store.configure({ expectedRevision: 0, add: [repos[0].path] });
   assert.deepEqual(
     first.repositories.map(repo => repo.id),
     [repos[0].id],
   );
-  const second = await store.configure(undefined, false, first.revision, { add: [repos[1].path] });
+  const second = await store.configure({ expectedRevision: first.revision, add: [repos[1].path] });
   assert.deepEqual(
     second.repositories.map(repo => repo.id),
     [repos[1].id, repos[0].id],
   );
-  const third = await store.configure(undefined, false, second.revision, { remove: [repos[0].id] });
+  const third = await store.configure({ expectedRevision: second.revision, remove: [repos[0].id] });
   assert.deepEqual(
     third.repositories.map(repo => repo.id),
     [repos[1].id],
   );
   await assert.rejects(
-    store.configure(undefined, false, third.revision, { remove: ["example/unknown"] }),
+    store.configure({ expectedRevision: third.revision, remove: ["example/unknown"] }),
     code("invalid_sources"),
   );
   await assert.rejects(
-    store.configure([repos[0].path], false, third.revision, { add: [repos[1].path] }),
+    store.configure({
+      paths: [repos[0].path],
+      expectedRevision: third.revision,
+      add: [repos[1].path],
+    }),
     code("invalid_sources"),
   );
   assert.equal(store.sources().revision, third.revision);
@@ -946,7 +950,7 @@ test("opening collects in the background only when the collection is missing or 
     await rm(directory, { recursive: true, force: true });
   });
   assert.equal(store.refreshIfStale(), false);
-  await store.configure(undefined, true, 0);
+  await store.configure({ importNative: true, expectedRevision: 0 });
   const gate = deferred();
   data.delayGit(() => gate.promise);
   assert.equal(store.refreshIfStale(), true);
@@ -1003,7 +1007,7 @@ test("People can rank by lines changed with their own cursor and previous-period
       deletions: 0,
     })),
   ]);
-  await store.configure(undefined, true, 0);
+  await store.configure({ importNative: true, expectedRevision: 0 });
   await store.refresh();
   const opened = await store.open();
   const board = await store.update(opened.boardId, opened.revision, { compare: true });
@@ -1046,7 +1050,7 @@ test("People can rank by lines changed with their own cursor and previous-period
 
 test("a second refresh joins the one already collecting the same sources and hears its progress", async t => {
   const { store, data } = await installation(t);
-  await store.configure(undefined, true, 0);
+  await store.configure({ importNative: true, expectedRevision: 0 });
   const gate = deferred();
   const entered = deferred();
   data.delayGit(async () => {
@@ -1079,7 +1083,7 @@ test("a second refresh joins the one already collecting the same sources and hea
 
 test("a refresh after a source change starts fresh instead of joining a doomed one", async t => {
   const { store, data } = await installation(t);
-  const configuration = await store.configure([repos[0].path], false, 0);
+  const configuration = await store.configure({ paths: [repos[0].path], expectedRevision: 0 });
   const gate = deferred();
   const entered = deferred();
   data.delayGit(async () => {
@@ -1088,7 +1092,7 @@ test("a refresh after a source change starts fresh instead of joining a doomed o
   });
   const doomed = store.refresh();
   await entered.promise;
-  await store.configure([repos[1].path], false, configuration.revision);
+  await store.configure({ paths: [repos[1].path], expectedRevision: configuration.revision });
   data.delayGit(async () => {});
   const fresh = await store.refresh();
   assert.equal(fresh.joined, undefined);
@@ -1103,11 +1107,7 @@ test("a refresh after a source change starts fresh instead of joining a doomed o
 
 test("an unsaved view gives the same people, areas and evidence as a saved board without saving one", async t => {
   const { directory, store } = await installation(t);
-  await store.configure(
-    repos.map(repo => repo.path),
-    false,
-    0,
-  );
+  await store.configure({ paths: repos.map(repo => repo.path), expectedRevision: 0 });
   await store.refresh();
   const opened = await store.open();
   const saved = await store.update(opened.boardId, opened.revision, {
@@ -1149,7 +1149,7 @@ test("an unsaved view gives the same people, areas and evidence as a saved board
 
 test("a refresh in a second process joins the one already collecting instead of superseding it", async t => {
   const { store, data, open } = await installation(t);
-  await store.configure(undefined, true, 0);
+  await store.configure({ importNative: true, expectedRevision: 0 });
   const entered = deferred(),
     gate = deferred();
   data.delayGit(async () => {
@@ -1180,7 +1180,7 @@ test("a refresh in a second process joins the one already collecting instead of 
 
 test("joining a refresh that another process cancels fails with a clear message and keeps earlier evidence", async t => {
   const { store, data, open } = await installation(t);
-  await store.configure([repos[0].path], false, 0);
+  await store.configure({ paths: [repos[0].path], expectedRevision: 0 });
   const earlier = await store.refresh();
   const entered = deferred(),
     gate = deferred();
@@ -1217,7 +1217,7 @@ test("joining a refresh that another process cancels fails with a clear message 
 
 test("the store records its schema version and a copy that is too old stops without changing it", async t => {
   const { directory, store, open } = await installation(t);
-  await store.configure([repos[0].path], false, 0);
+  await store.configure({ paths: [repos[0].path], expectedRevision: 0 });
   assert.equal(store.schemaVersion(), SCHEMA_VERSION);
   store.close();
   const database = new DatabaseSync(join(directory, "boards.sqlite"));
@@ -1253,7 +1253,7 @@ test("the store records its schema version and a copy that is too old stops with
 
 test("a store another process is writing is reported as busy instead of as a source problem", async t => {
   const { directory, store, open } = await installation(t);
-  await store.configure([repos[0].path], false, 0);
+  await store.configure({ paths: [repos[0].path], expectedRevision: 0 });
   const writer = new DatabaseSync(join(directory, "boards.sqlite"));
   t.after(() => writer.close());
   writer.exec("BEGIN EXCLUSIVE");
@@ -1274,7 +1274,7 @@ test("a store another process is writing is reported as busy instead of as a sou
 
 test("opening brings the collection up to date by collecting only clones whose tracking branch moved", async t => {
   const { store, data, open } = await installation(t);
-  await store.configure(undefined, true, 0);
+  await store.configure({ importNative: true, expectedRevision: 0 });
   assert.equal(await store.bringUpToDate(), false);
   assert.equal(data.calls.probe, 0);
   const first = await store.refresh();
@@ -1329,7 +1329,7 @@ test("opening brings the collection up to date by collecting only clones whose t
 
 test("opening does not wait when refreshes are manual, a refresh just failed, or the wait runs out", async t => {
   const { store, data } = await installation(t);
-  await store.configure(undefined, true, 0);
+  await store.configure({ importNative: true, expectedRevision: 0 });
   await store.refresh();
   data.setTip("example/widget", "b".repeat(40));
   data.switches.autoRefresh = false;
@@ -1371,7 +1371,7 @@ test("opening does not wait when refreshes are manual, a refresh just failed, or
 
 test("refresh fetches every clone first and names the ones it could not fetch, and fetching can be turned off", async t => {
   const { store, data } = await installation(t);
-  const configured = await store.configure(undefined, true, 0);
+  const configured = await store.configure({ importNative: true, expectedRevision: 0 });
   assert.equal(data.calls.fetch, 0);
   data.onFetch(id => {
     assert.equal(data.calls.git, 0);
@@ -1405,15 +1405,15 @@ test("refresh fetches every clone first and names the ones it could not fetch, a
   assert.equal(board.coverage.complete, true);
 
   await assert.rejects(
-    store.configure(undefined, false, configured.revision + 1, { fetch: false }),
+    store.configure({ expectedRevision: configured.revision + 1, fetch: false }),
     code("configuration_conflict"),
   );
-  const off = await store.configure(undefined, false, configured.revision, { fetch: false });
+  const off = await store.configure({ expectedRevision: configured.revision, fetch: false });
   assert.deepEqual(
     [off.revision, off.fetch, off.repositories.length],
     [configured.revision + 1, false, 2],
   );
-  assert.deepEqual(await store.configure(undefined, false, undefined, { fetch: false }), off);
+  assert.deepEqual(await store.configure({ fetch: false }), off);
   const kept = await store.read(board.boardId);
   assert.deepEqual(
     [kept.collectedAt, kept.configuration.needsRefresh, kept.totals.commits],
@@ -1423,9 +1423,9 @@ test("refresh fetches every clone first and names the ones it could not fetch, a
   assert.deepEqual((await store.refresh()).notFetched, []);
   assert.equal(await store.bringUpToDate(), false);
   assert.equal(data.calls.fetch, 2);
-  const narrowed = await store.configure([repos[0].path], false);
+  const narrowed = await store.configure({ paths: [repos[0].path] });
   assert.equal(narrowed.fetch, false);
-  const on = await store.configure(undefined, false, undefined, { fetch: true });
+  const on = await store.configure({ fetch: true });
   assert.equal("fetch" in on, false);
   data.switches.fetch = false;
   await store.refresh();
@@ -1438,7 +1438,7 @@ test("refresh fetches every clone first and names the ones it could not fetch, a
 
 test("opening fetches clones not fetched recently, collects what the fetch brought in, and records a failed fetch", async t => {
   const { store, data, open, directory } = await installation(t);
-  await store.configure(undefined, true, 0);
+  await store.configure({ importNative: true, expectedRevision: 0 });
   data.setTip("example/widget", "a".repeat(40), "2026-11-17T11:58:00.000Z");
   data.setTip("example/other", "a".repeat(40), "2026-11-17T09:00:00.000Z");
   await store.refresh();
@@ -1515,10 +1515,7 @@ test("opening does not mark clones it had no time to fetch, and a clone that can
     },
   });
   t.after(() => store.close());
-  await store.configure(
-    all.map(repo => repo.path),
-    false,
-  );
+  await store.configure({ paths: all.map(repo => repo.path) });
   await store.refresh();
   assert.equal(attempted.length, 10);
   const later = new BoardStore(directory, {
@@ -1559,7 +1556,7 @@ test("opening does not mark clones it had no time to fetch, and a clone that can
 
 test("a clone whose collection fails is not judged changed on every open", async t => {
   const { store, data } = await installation(t);
-  await store.configure(undefined, true, 0);
+  await store.configure({ importNative: true, expectedRevision: 0 });
   data.setTip("example/widget", "a".repeat(40), "2026-11-17T11:59:00.000Z");
   data.setTip("example/other", "a".repeat(40), "2026-11-17T11:59:00.000Z");
   data.failCollection("example/other");
@@ -1587,7 +1584,7 @@ test("periods are calendar days in the machine's time zone and the last interval
     commit(repos[0].id, 5, "2026-11-10T11:59:59.999Z"),
     commit(repos[0].id, 6, "2026-11-10T12:00:00.000Z"),
   ]);
-  await denver.configure([repos[0].path], false);
+  await denver.configure({ paths: [repos[0].path] });
   await denver.refresh();
   const opened = await denver.open();
   const week = await denver.update(opened.boardId, opened.revision, { compare: true });
@@ -1659,7 +1656,7 @@ test("periods are calendar days in the machine's time zone and the last interval
 
 test("a store written by the previous schema keeps its data and is stamped with the current one", async t => {
   const { store, data, open, directory } = await installation(t);
-  await store.configure(undefined, true, 0);
+  await store.configure({ importNative: true, expectedRevision: 0 });
   data.setTip("example/widget", "a".repeat(40), "2026-11-17T11:59:00.000Z");
   data.setTip("example/other", "a".repeat(40), "2026-11-17T11:59:00.000Z");
   await store.refresh();
@@ -1693,13 +1690,13 @@ test("a store written by the previous schema keeps its data and is stamped with 
   data.onFetch(id => id === "example/widget");
   const refreshed = await upgraded.refresh();
   assert.deepEqual(refreshed.notFetched, ["example/other"]);
-  const off = await upgraded.configure(undefined, false, undefined, { fetch: false });
+  const off = await upgraded.configure({ fetch: false });
   assert.equal(off.fetch, false);
 });
 
 test("unreadable saved settings are named as such and replaced by configuring again", async t => {
   const { store, open, directory } = await installation(t);
-  await store.configure(undefined, true, 0);
+  await store.configure({ importNative: true, expectedRevision: 0 });
   await store.refresh();
   const board = await store.open();
   store.close();
@@ -1711,7 +1708,7 @@ test("unreadable saved settings are named as such and replaced by configuring ag
   assert.throws(() => damaged.sources(), code("configuration_unreadable"));
   assert.throws(() => damaged.read(board.boardId), code("configuration_unreadable"));
   await assert.rejects(damaged.refresh(), code("configuration_unreadable"));
-  const replaced = await damaged.configure([repos[0].path], false);
+  const replaced = await damaged.configure({ paths: [repos[0].path] });
   assert.deepEqual(
     [replaced.revision, replaced.repositories.map(repo => repo.id)],
     [2, ["example/widget"]],
@@ -1722,7 +1719,7 @@ test("unreadable saved settings are named as such and replaced by configuring ag
 
 test("unreadable collected history is named as such and rebuilt by a refresh", async t => {
   const { store, open, directory } = await installation(t);
-  await store.configure(undefined, true, 0);
+  await store.configure({ importNative: true, expectedRevision: 0 });
   await store.refresh();
   const board = await store.open();
   store.close();
@@ -1746,7 +1743,7 @@ test("unreadable collected history is named as such and rebuilt by a refresh", a
 
 test("a refresh that fails for an unexpected reason says so and leaves earlier history in place", async t => {
   const { store, data } = await installation(t);
-  await store.configure([repos[0].path], false);
+  await store.configure({ paths: [repos[0].path] });
   await store.refresh();
   const board = await store.open();
   const before = await store.read(board.boardId);

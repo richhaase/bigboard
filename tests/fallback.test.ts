@@ -88,10 +88,7 @@ async function collected(t: TestContext, timezone = "UTC") {
     store.close();
     await rm(directory, { recursive: true, force: true });
   });
-  await store.configure(
-    repos.map(repo => repo.path),
-    false,
-  );
+  await store.configure({ paths: repos.map(repo => repo.path) });
   await store.refresh();
   return store;
 }
