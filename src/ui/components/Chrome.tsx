@@ -111,12 +111,14 @@ export function WaitingState(props: ShellProps) {
   return (
     <>
       {state.phase === "overdue" ? (
-        <div className="waiting" role="status">
-          <h2>The board has not arrived</h2>
-          <p>
-            This panel is connected but did not receive its board. Ask your agent to reopen it. A
-            board that arrives late will still open here.
-          </p>
+        <div className="waiting">
+          <div role="status">
+            <h2>The board has not arrived</h2>
+            <p>
+              This panel is connected but did not receive its board. Ask your agent to reopen it. A
+              board that arrives late will still open here.
+            </p>
+          </div>
           <button
             type="button"
             disabled={state.busy}
@@ -183,7 +185,7 @@ export function Toolbar(props: ViewProps) {
           ))}
         </select>
       </label>
-      <div className="period-control" role="group" aria-label="Date range">
+      <fieldset className="period-control" aria-label="Date range">
         {PERIOD_DAYS.map(days => (
           <button
             type="button"
@@ -195,11 +197,10 @@ export function Toolbar(props: ViewProps) {
             {periodLabel(days)}
           </button>
         ))}
-      </div>
+      </fieldset>
       {hasSources && (
-        <div
+        <fieldset
           className="period-control metric-control"
-          role="group"
           aria-label={activity ? "Chart measure" : "Ranking measure"}
         >
           <button
@@ -216,7 +217,7 @@ export function Toolbar(props: ViewProps) {
           >
             Lines
           </button>
-        </div>
+        </fieldset>
       )}
       <label className="compare-control">
         <input

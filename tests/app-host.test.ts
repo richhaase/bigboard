@@ -1436,17 +1436,27 @@ test("the chart explains an interval on hover and focus, follows the keyboard, a
   );
   const index = initial.buckets.indexOf(busiest);
   assert.equal(tooltip(), null);
+  assert.deepEqual(
+    columns().map(column => column.tabIndex),
+    [-1, -1, -1, -1, -1, -1, 0],
+  );
+  assert.match(
+    columns()[index].getAttribute("aria-label") ?? "",
+    new RegExp(`: ${busiest.commits} commits?$`),
+  );
+  for (const name of ["Date range", "Chart measure"])
+    assert.equal(first.document.querySelector(`[aria-label="${name}"]`)?.tagName, "FIELDSET", name);
+  for (const name of ["Activity totals"])
+    assert.equal(first.document.querySelector(`[aria-label="${name}"]`)?.tagName, "SECTION", name);
   columns()[index].dispatchEvent(new view.MouseEvent("mouseover", { bubbles: true }));
   await waitFor(() => tooltip() !== null, "hover tooltip");
   assert.ok(tooltip()!.textContent!.includes(`${busiest.commits} commits`));
   assert.ok(tooltip()!.textContent!.includes(`+${busiest.additions} added`));
   assert.ok(tooltip()!.textContent!.includes(`−${busiest.deletions} removed`));
   assert.equal(tooltip()!.getAttribute("aria-hidden"), "true");
-  first.document
-    .querySelector(".chart-frame")!
-    .dispatchEvent(
-      new view.MouseEvent("mouseout", { bubbles: true, relatedTarget: first.document.body }),
-    );
+  columns()[index].dispatchEvent(
+    new view.MouseEvent("mouseout", { bubbles: true, relatedTarget: first.document.body }),
+  );
   await waitFor(() => tooltip() === null, "tooltip dismissed");
   columns()[0].focus();
   await waitFor(() => tooltip() !== null, "focus tooltip");
@@ -1455,12 +1465,16 @@ test("the chart explains an interval on hover and focus, follows the keyboard, a
     first.document.activeElement!.dispatchEvent(
       new view.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
     );
+  const tabStops = () => columns().map(column => column.tabIndex);
+  assert.deepEqual(tabStops(), [0, -1, -1, -1, -1, -1, -1]);
   press("ArrowLeft");
   assert.equal(first.document.activeElement, columns()[0]);
   press("ArrowRight");
   assert.equal(first.document.activeElement, columns()[1]);
   press("End");
   assert.equal(first.document.activeElement, columns()[6]);
+  await waitFor(() => tabStops().indexOf(0) === 6, "the tab stop follows focus");
+  assert.equal(tabStops().filter(stop => stop === 0).length, 1);
   press("ArrowRight");
   assert.equal(first.document.activeElement, columns()[6]);
   press("Home");

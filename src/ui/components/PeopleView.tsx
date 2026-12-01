@@ -26,11 +26,11 @@ export function PeopleView(props: ViewProps) {
               : "No people are available. Check source coverage before treating this as zero."}
         </p>
       ) : (
-        <div className="people-inventory" aria-label="People records">
+        <section className="people-inventory" aria-label="People records">
           {state.people.map((person, index) => (
             <PersonRow key={person.id} {...props} person={person} index={index} />
           ))}
-        </div>
+        </section>
       )}
       {state.peopleNextCursor && (
         <div className="load-more">

@@ -564,6 +564,8 @@ test("the built panel offers to reopen when a host that refuses tool calls never
     );
   await waitFor(() => reopen() !== undefined, "reopen request");
   assert.match(document.querySelector(".waiting")!.textContent!, /has not arrived/);
+  assert.match(document.querySelector('.waiting [role="status"]')!.textContent!, /has not arrived/);
+  assert.equal(reopen()?.closest('[role="status"]'), null);
   assert.equal(panel.messages.length, 0);
   panel.click("Ask to reopen");
   await waitFor(() => document.querySelector(".message.success") !== null, "reopen confirmation");

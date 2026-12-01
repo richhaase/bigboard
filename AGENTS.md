@@ -110,6 +110,13 @@ and the tool descriptions against the code when behaviour changes.
   refresh that joins one already running reflects what that one fetched. The `fetch: false` source setting or
   `BIGBOARD_FETCH=0` turns fetching off. Bind selected intervals and people to the
   board's current snapshot when querying evidence.
+- Text colours must reach 4.5 to 1 on every background token in both themes,
+  no text is set below 10 pixels, and the dark tokens are repeated under
+  `prefers-color-scheme` for hosts that name no theme; `tests/styles.test.ts`
+  checks all three. The chart is one tab stop moved by arrow keys, and each
+  column's name says what the column shows in the current measure. A scroll
+  area that needs keyboard scrolling keeps `tabIndex={0}`, which is why that
+  one lint rule is off.
 - Chart fills for added and removed lines use the `--added` and `--removed`
   tokens, a pair checked for color-vision separation in both themes. Keep the
   green and red tokens for signed text only.
