@@ -190,7 +190,11 @@ class Workspace {
                 Date.parse(record.timestamp) < end - query.days * DAY,
             ).length
           : null,
+        previousStart: query.compare ? new Date(start - query.days * DAY).toISOString() : null,
+        previousAdditions: null,
+        previousDeletions: null,
         recordIds: records.map(record => record.id),
+        recordIdsTruncated: false,
       };
     });
     return {
@@ -237,7 +241,14 @@ class Workspace {
         deletions: buckets.reduce((sum, item) => sum + item.deletions, 0),
         unknownLineCommits: buckets.reduce((sum, item) => sum + item.unknownLineCommits, 0),
         previousCommits: query.compare ? previous.length : null,
+        previousAdditions: null,
+        previousDeletions: null,
       },
+      repositories: [],
+      highlights: [],
+      contributors: { total: 0, new: null },
+      interval: "day",
+      historyStart: null,
     };
   }
 
@@ -251,10 +262,17 @@ class Workspace {
           name,
           identity,
           commits: 0,
+          previousCommits: null,
           additions: 0,
           deletions: 0,
           unknownLineCommits: 0,
           repositories: [],
+          series: [],
+          lineSeries: [],
+          previousAdditions: null,
+          previousDeletions: null,
+          lastCommitAt: new Date(END).toISOString(),
+          newInPeriod: null,
         });
       return people.get(id)!;
     };

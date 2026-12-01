@@ -156,7 +156,7 @@ function highlightText(highlight: BoardHighlight, label: (value: string) => stri
       ? `${count.format(highlight.commits)} commits`
       : `${count.format(highlight.previousCommits)} → ${count.format(highlight.commits)} commits (${signed(highlight.commits - highlight.previousCommits)} vs previous period)`;
   if (highlight.kind === "repository-change") return `${highlight.repository}: ${total}`;
-  return `${highlight.kind === "peak" ? "Busiest interval" : "Largest change"}, ${label(highlight.bucketStart!)}: ${total}`;
+  return `${highlight.kind === "peak" ? "Busiest interval" : "Largest change"}, ${label(highlight.bucketStart)}: ${total}`;
 }
 
 function RefreshStatus({
@@ -168,7 +168,7 @@ function RefreshStatus({
 }) {
   if (!progress && !starting) return null;
   const running = starting || progress?.status === "running";
-  const status = running ? "running" : progress!.status;
+  const status = running ? "running" : (progress?.status ?? "running");
   return (
     <section
       className={`refresh-progress ${status}`}
@@ -194,20 +194,21 @@ function RefreshStatus({
         <progress aria-label="Starting source refresh" />
       ) : (
         <>
-          <p>{progress!.message}</p>
+          <p>{progress?.message}</p>
           {running && (
             <div className="refresh-progress-sources">
               <label>
                 <span>
                   Git history{" "}
                   <span>
-                    {progress!.git.completedRepositories} / {progress!.git.totalRepositories}
+                    {progress?.git.completedRepositories ?? 0} /{" "}
+                    {progress?.git.totalRepositories ?? 0}
                   </span>
                 </span>
                 <progress
                   aria-label="Git repositories processed"
-                  value={progress!.git.completedRepositories}
-                  max={Math.max(1, progress!.git.totalRepositories)}
+                  value={progress?.git.completedRepositories ?? 0}
+                  max={Math.max(1, progress?.git.totalRepositories ?? 0)}
                 />
               </label>
             </div>
@@ -219,7 +220,7 @@ function RefreshStatus({
 }
 
 function staleFetch(value: string | null | undefined): boolean {
-  return Boolean(value) && Date.now() - Date.parse(value!) > STALE_FETCH_DAYS * DAY;
+  return value ? Date.now() - Date.parse(value) > STALE_FETCH_DAYS * DAY : false;
 }
 
 function SourceStatus({ board, timezone }: { board: BoardSnapshot; timezone: string }) {
@@ -308,8 +309,10 @@ function SourceStatus({ board, timezone }: { board: BoardSnapshot; timezone: str
 function Freshness({ board }: { board: BoardSnapshot }) {
   if (!board.collectedAt) return null;
   const fetched = board.coverage.repositories
-    .filter(source => source.fetchedAt)
-    .sort((a, b) => a.fetchedAt!.localeCompare(b.fetchedAt!));
+    .flatMap(source =>
+      source.fetchedAt ? [{ repository: source.repository, fetchedAt: source.fetchedAt }] : [],
+    )
+    .sort((a, b) => a.fetchedAt.localeCompare(b.fetchedAt));
   const oldest = fetched[0];
   const stale = fetched.filter(source => staleFetch(source.fetchedAt)).length;
   return (
@@ -321,11 +324,11 @@ function Freshness({ board }: { board: BoardSnapshot }) {
           ·{" "}
           <span
             className={stale ? "stale" : undefined}
-            title={`${oldest.repository} was last fetched ${age(oldest.fetchedAt!)}`}
+            title={`${oldest.repository} was last fetched ${age(oldest.fetchedAt)}`}
           >
             {stale
               ? `${stale} ${stale === 1 ? "clone" : "clones"} not fetched in ${STALE_FETCH_DAYS}+ days`
-              : `clones fetched within ${age(oldest.fetchedAt!).replace(" ago", "")}`}
+              : `clones fetched within ${age(oldest.fetchedAt).replace(" ago", "")}`}
           </span>
         </>
       )}
@@ -360,7 +363,7 @@ function ActivityChart({
 }) {
   const [hover, setHover] = useState<number | null>(null);
   const timezone = board.scope.timezone;
-  const interval = board.interval ?? "day";
+  const interval = board.interval;
   const label = (value: string) => intervalLabel(value, interval, timezone);
   const columns = board.buckets.length;
   const labelStep = columns > 14 ? Math.ceil(columns / 8) : 1;
@@ -523,10 +526,10 @@ function ActivityChart({
               );
             })}
           </div>
-          {hovered && (
+          {hovered && hover !== null && (
             <div
-              className={`chart-tooltip${hover! < columns / 3 ? " left" : hover! > (columns * 2) / 3 ? " right" : ""}`}
-              style={{ left: `${((hover! + 0.5) / columns) * 100}%` }}
+              className={`chart-tooltip${hover < columns / 3 ? " left" : hover > (columns * 2) / 3 ? " right" : ""}`}
+              style={{ left: `${((hover + 0.5) / columns) * 100}%` }}
               aria-hidden="true"
             >
               <p className="tooltip-title">
@@ -625,7 +628,7 @@ export function BoardView({ controller }: { controller: BoardController }) {
   const label = (value: string) => intervalLabel(value, interval, timezone);
   const hasDetails = Boolean(selected || selectedPerson);
   const repositoryTotals = board?.repositories ?? [];
-  const heatMax = Math.max(1, ...repositoryTotals.flatMap(total => total.series ?? []));
+  const heatMax = Math.max(1, ...repositoryTotals.flatMap(total => total.series));
   const areaMax = Math.max(1, ...state.areas.map(area => area.commits));
   const closeActivity = () => {
     const start = selected?.start;
@@ -962,7 +965,7 @@ export function BoardView({ controller }: { controller: BoardController }) {
                     {Boolean(board.highlights?.length) && (
                       <section className="breakdown" aria-label="Highlights">
                         <h2>Highlights</h2>
-                        {board.highlights!.map(highlight => (
+                        {board.highlights.map(highlight => (
                           <button
                             type="button"
                             key={highlight.kind}
@@ -1100,9 +1103,7 @@ export function BoardView({ controller }: { controller: BoardController }) {
                                 />
                               </span>
                             </span>
-                            {(byLines ? person.lineSeries : person.series) && (
-                              <Sparkline series={(byLines ? person.lineSeries : person.series)!} />
-                            )}
+                            <Sparkline series={byLines ? person.lineSeries : person.series} />
                             <span className="person-numbers">
                               {byLines ? (
                                 <strong>

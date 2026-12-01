@@ -229,13 +229,13 @@ export class BoardController {
       summary: {
         commits: snapshot.totals.commits,
         previousCommits: snapshot.totals.previousCommits,
-        repositories: (snapshot.repositories ?? []).slice(0, 5),
+        repositories: snapshot.repositories.slice(0, 5),
         people: this.state.people.slice(0, 5).map(person => ({
           name: person.name,
           commits: person.commits,
           previousCommits: person.previousCommits ?? null,
         })),
-        highlights: snapshot.highlights ?? [],
+        highlights: snapshot.highlights,
       },
       ...(this.state.view === "people" ? { personId: this.state.selectedPersonId } : {}),
     };

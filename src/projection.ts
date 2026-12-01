@@ -60,9 +60,10 @@ function gitPersonId(record: ActivityRecord): string {
 
 export function validateQuery(value: unknown): BoardQuery {
   const query = value as Partial<BoardQuery> | null;
+  const days = PERIOD_DAYS.find(option => option === query?.days);
   if (
     !query ||
-    !PERIOD_DAYS.some(days => days === query.days) ||
+    days === undefined ||
     typeof query.repository !== "string" ||
     !query.repository ||
     typeof query.compare !== "boolean"
@@ -72,7 +73,7 @@ export function validateQuery(value: unknown): BoardQuery {
       `Use days ${PERIOD_DAYS.join(", ")}, a configured repository or all, and a boolean comparison setting.`,
     );
   }
-  return { days: query.days!, repository: query.repository, compare: query.compare };
+  return { days, repository: query.repository, compare: query.compare };
 }
 
 export function snapshotIdFor(boardId: string, revision: number, generation: number): string {
@@ -200,17 +201,17 @@ function repositoryTotals(
   for (const record of current) {
     const value = total(record.repository);
     value.commits += 1;
-    value.additions! += record.additions ?? 0;
-    value.deletions! += record.deletions ?? 0;
+    value.additions += record.additions ?? 0;
+    value.deletions += record.deletions ?? 0;
     people.get(record.repository)!.add(gitPersonId(record));
     const index = edgeIndex(edges, record.timestamp);
-    if (index >= 0) value.series![index] += 1;
+    if (index >= 0) value.series[index] += 1;
   }
   for (const record of previous ?? []) {
     const value = total(record.repository);
     value.previousCommits = (value.previousCommits ?? 0) + 1;
   }
-  for (const value of totals.values()) value.people = people.get(value.repository)!.size;
+  for (const value of totals.values()) value.people = people.get(value.repository)?.size ?? 0;
   return [...totals.values()].sort(
     (a, b) =>
       b.commits - a.commits ||
@@ -252,15 +253,15 @@ function summarizePeople(
     }
     if (!person.repositories.includes(record.repository))
       person.repositories.push(record.repository);
-    if (record.timestamp > person.lastCommitAt!) person.lastCommitAt = record.timestamp;
+    if (record.timestamp > person.lastCommitAt) person.lastCommitAt = record.timestamp;
     person.commits++;
     person.additions += record.additions ?? 0;
     person.deletions += record.deletions ?? 0;
     person.unknownLineCommits += Number(record.additions === null || record.deletions === null);
     const index = edgeIndex(edges, record.timestamp);
     if (index >= 0) {
-      person.series![index] += 1;
-      person.lineSeries![index] += (record.additions ?? 0) + (record.deletions ?? 0);
+      person.series[index] += 1;
+      person.lineSeries[index] += (record.additions ?? 0) + (record.deletions ?? 0);
     }
   }
   if (previous) {
@@ -369,7 +370,8 @@ function highlights(
       .filter(value => value.previousCommits !== null && value.previousCommits !== value.commits)
       .sort(
         (a, b) =>
-          Math.abs(b.commits - b.previousCommits!) - Math.abs(a.commits - a.previousCommits!) ||
+          Math.abs(b.commits - (b.previousCommits ?? b.commits)) -
+            Math.abs(a.commits - (a.previousCommits ?? a.commits)) ||
           a.repository.localeCompare(b.repository),
       )[0];
     if (moved)
@@ -575,7 +577,7 @@ export function projectDigest(
   );
   const records = selection(board, workspace, board.snapshotId);
   const people = summarizePeople(board.query, workspace, board.scope.until, board.buckets);
-  const repositories = board.repositories ?? [];
+  const repositories = board.repositories;
   const recent = (record: ActivityRecord) => ({
     sha: record.sha.slice(0, 10),
     subject: record.subject,
@@ -587,10 +589,10 @@ export function projectDigest(
     scope: board.scope,
     coverage: board.coverage,
     collectedAt: board.collectedAt,
-    interval: board.interval!,
-    historyStart: board.historyStart ?? null,
+    interval: board.interval,
+    historyStart: board.historyStart,
     totals: board.totals,
-    contributors: board.contributors!,
+    contributors: board.contributors,
     repositories: repositories.slice(0, 10).map(({ series: _series, ...total }) => ({
       ...total,
       recent: records
@@ -608,7 +610,7 @@ export function projectDigest(
     })),
     otherPeople: Math.max(0, people.length - 10),
     areas: summarizeAreas(records).areas.slice(0, 10),
-    highlights: board.highlights ?? [],
+    highlights: board.highlights,
   };
 }
 

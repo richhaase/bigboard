@@ -67,7 +67,7 @@ export function digestText(digest: ActivityDigest): string {
     lines.push("The previous period is not fully collected, so no comparison is given.");
   const stale = digest.coverage.repositories
     .filter(repo => repo.fetchedAt)
-    .sort((a, b) => a.fetchedAt!.localeCompare(b.fetchedAt!))[0];
+    .sort((a, b) => (a.fetchedAt ?? "").localeCompare(b.fetchedAt ?? ""))[0];
   if (stale) lines.push(`Oldest recorded fetch: ${stale.repository} at ${stale.fetchedAt}.`);
   const unfetched = unfetchedText(digest.coverage.repositories).trim();
   if (unfetched) lines.push(unfetched);
@@ -75,7 +75,7 @@ export function digestText(digest: ActivityDigest): string {
     lines.push("", "Highlights:");
     for (const item of digest.highlights)
       lines.push(
-        `- ${item.kind === "repository-change" ? `${item.repository} moved most` : `${item.kind === "peak" ? "Busiest" : "Largest change in"} ${digest.interval} starting ${localMoment(item.bucketStart!, digest.scope.timezone)}`}: ${count(item.commits, "commit")}${change(item.commits, item.previousCommits)}`,
+        `- ${item.kind === "repository-change" ? `${item.repository} moved most` : `${item.kind === "peak" ? "Busiest" : "Largest change in"} ${digest.interval} starting ${localMoment(item.bucketStart, digest.scope.timezone)}`}: ${count(item.commits, "commit")}${change(item.commits, item.previousCommits)}`,
       );
   }
   if (digest.repositories.length) {

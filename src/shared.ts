@@ -95,10 +95,10 @@ export interface RepositoryTotal {
   repository: string;
   commits: number;
   previousCommits: number | null;
-  additions?: number;
-  deletions?: number;
-  people?: number;
-  series?: number[];
+  additions: number;
+  deletions: number;
+  people: number;
+  series: number[];
 }
 
 export interface AreaTotal {
@@ -109,13 +109,10 @@ export interface AreaTotal {
   deletions: number;
 }
 
-export interface BoardHighlight {
-  kind: "peak" | "interval-change" | "repository-change";
-  commits: number;
-  previousCommits: number | null;
-  bucketStart: string | null;
-  repository: string | null;
-}
+export type BoardHighlight = { commits: number; previousCommits: number | null } & (
+  | { kind: "peak" | "interval-change"; bucketStart: string; repository: null }
+  | { kind: "repository-change"; bucketStart: null; repository: string }
+);
 
 export interface RepositoryCoverage {
   repository: string;
@@ -133,16 +130,16 @@ export interface RepositoryCoverage {
 export interface ActivityBucket {
   start: string;
   end: string;
-  previousStart?: string | null;
+  previousStart: string | null;
   commits: number;
   additions: number;
   deletions: number;
   unknownLineCommits: number;
   previousCommits: number | null;
-  previousAdditions?: number | null;
-  previousDeletions?: number | null;
+  previousAdditions: number | null;
+  previousDeletions: number | null;
   recordIds: string[];
-  recordIdsTruncated?: boolean;
+  recordIdsTruncated: boolean;
 }
 
 export interface RefreshProgress {
@@ -168,20 +165,20 @@ export interface BoardSnapshot {
   configuration: { revision: number; repositories: string[]; needsRefresh: boolean };
   collectedAt: string | null;
   buckets: ActivityBucket[];
-  repositories?: RepositoryTotal[];
-  highlights?: BoardHighlight[];
-  contributors?: { total: number; new: number | null };
+  repositories: RepositoryTotal[];
+  highlights: BoardHighlight[];
+  contributors: { total: number; new: number | null };
   unsaved?: boolean;
-  interval?: BucketInterval;
-  historyStart?: string | null;
+  interval: BucketInterval;
+  historyStart: string | null;
   totals: {
     commits: number;
     additions: number;
     deletions: number;
     unknownLineCommits: number;
     previousCommits: number | null;
-    previousAdditions?: number | null;
-    previousDeletions?: number | null;
+    previousAdditions: number | null;
+    previousDeletions: number | null;
   };
 }
 
@@ -196,17 +193,17 @@ export interface PersonSummary {
   name: string;
   identity: string;
   commits: number;
-  previousCommits?: number | null;
+  previousCommits: number | null;
   additions: number;
   deletions: number;
   unknownLineCommits: number;
   repositories: string[];
-  series?: number[];
-  lineSeries?: number[];
-  previousAdditions?: number | null;
-  previousDeletions?: number | null;
-  lastCommitAt?: string;
-  newInPeriod?: boolean | null;
+  series: number[];
+  lineSeries: number[];
+  previousAdditions: number | null;
+  previousDeletions: number | null;
+  lastCommitAt: string;
+  newInPeriod: boolean | null;
 }
 
 export interface PeopleResult {
@@ -284,7 +281,7 @@ export interface ActivityDigest {
   historyStart: string | null;
   totals: BoardSnapshot["totals"];
   contributors: { total: number; new: number | null };
-  repositories: (RepositoryTotal & { recent: DigestCommit[] })[];
+  repositories: (Omit<RepositoryTotal, "series"> & { recent: DigestCommit[] })[];
   otherRepositories: number;
   people: (Omit<PersonSummary, "series" | "lineSeries"> & { recent: string[] })[];
   otherPeople: number;

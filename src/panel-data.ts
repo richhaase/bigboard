@@ -7,6 +7,7 @@ const DAY = 86_400_000;
 const TRIM_DAYS = [90, 60, 28, 14];
 
 type Collection = NonNullable<PanelWorkspace["collection"]>;
+type CollectedPanelWorkspace = PanelWorkspace & { collection: Collection };
 type PackedRecord = [
   sha: string,
   time: number,
@@ -22,9 +23,8 @@ interface PackedWorkspace extends Omit<PanelWorkspace, "collection"> {
   };
 }
 
-function pack(workspace: PanelWorkspace): string | null {
+function pack(workspace: CollectedPanelWorkspace): string {
   const { collection } = workspace;
-  if (!collection) return null;
   const people = new Map<string, number>();
   const person = (record: ActivityRecord) => {
     const key = JSON.stringify([record.contributor, record.email]);
@@ -56,8 +56,8 @@ function pack(workspace: PanelWorkspace): string | null {
   return JSON.stringify(packed).replaceAll("<", "\\u003c");
 }
 
-function trim(workspace: PanelWorkspace, days: number): PanelWorkspace {
-  const collection = workspace.collection!;
+function trim(workspace: CollectedPanelWorkspace, days: number): CollectedPanelWorkspace {
+  const { collection } = workspace;
   const since = new Date(Date.parse(collection.until) - days * DAY).toISOString();
   if (since <= collection.since) return workspace;
   return {
@@ -80,10 +80,11 @@ export function embedPanelData(
   limit = MAX_PANEL_DATA_LENGTH,
 ): string {
   if (!workspace?.collection) return html;
-  let data = pack(workspace)!;
+  const collected = { ...workspace, collection: workspace.collection };
+  let data = pack(collected);
   for (const days of TRIM_DAYS) {
     if (data.length <= limit) break;
-    data = pack(trim(workspace, days))!;
+    data = pack(trim(collected, days));
   }
   if (data.length > limit) return html;
   const open = html.indexOf(PANEL_DATA_OPEN);

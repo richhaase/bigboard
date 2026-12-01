@@ -222,7 +222,8 @@ async function findClones(
     signal?.throwIfAborted();
     if (visited.size >= 20_000 || candidates.length >= 2000)
       throw new Error(`Repository discovery reached its limit. ${advice}`);
-    const next = queue.shift()!;
+    const next = queue.shift();
+    if (!next) break;
     if (visited.has(next.path)) continue;
     visited.add(next.path);
     const entries = await readdir(next.path, { withFileTypes: true }).catch(() => []);
