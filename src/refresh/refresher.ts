@@ -208,7 +208,7 @@ export class Refresher {
     unfetched: Set<string> | null,
   ): Promise<GitCollectionResult[]> {
     const prior = probes ? this.database.workspace().collection : null;
-    const before = (id: string) =>
+    const priorResult = (id: string) =>
       prior?.configRevision === configuration.revision
         ? prior.git.find(value => value.repository.id === id)
         : undefined;
@@ -216,14 +216,14 @@ export class Refresher {
       const id = result.repository.id;
       const failed = unfetched
         ? unfetched.has(id)
-        : (probes?.get(id)?.fetchFailed ?? before(id)?.fetchFailed ?? false);
+        : (probes?.get(id)?.fetchFailed ?? priorResult(id)?.fetchFailed ?? false);
       return failed ? { ...result, fetchFailed: true } : result;
     };
     const git: GitCollectionResult[] = [];
     const queue: ConfiguredRepository[] = [];
     let reused = 0;
     for (const repo of configuration.repositories) {
-      const collected = before(repo.id);
+      const collected = priorResult(repo.id);
       const probe = probes?.get(repo.id);
       if (collected && probe && reusable(collected, probe)) {
         git.push(

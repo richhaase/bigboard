@@ -1,5 +1,5 @@
 import type { BucketInterval } from "./shared";
-import { HOUR } from "./time";
+import { HOUR, SECOND } from "./time";
 
 const WEEK_STARTS_ON = 0;
 const formatters = new Map<string, Intl.DateTimeFormat>();
@@ -58,7 +58,9 @@ function wallTime(
 
 function offset(instant: number, timezone: string): number {
   const [year, month, day, hour, minute, second] = wallTime(instant, timezone);
-  return Date.UTC(year, month - 1, day, hour, minute, second) - Math.floor(instant / 1000) * 1000;
+  return (
+    Date.UTC(year, month - 1, day, hour, minute, second) - Math.floor(instant / SECOND) * SECOND
+  );
 }
 
 function instantAt(
