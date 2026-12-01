@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdtemp, readFile, realpath, rm, writeFile, mkdir } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, realpath, rm, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -230,29 +230,45 @@ test("discovery finds GitHub clones with a known default branch and reports when
   assert.equal(await repo.git(["status", "--porcelain=v1"]), "");
 });
 
-test("fetching updates only the default branch's tracking ref and leaves the rest of the clone alone", async (t) => {
+async function fetchable(t: TestContext) {
   const upstream = await fixture(t);
   await writeFile(join(upstream.directory, "content.txt"), "one\n");
   const first = await upstream.commit("First upstream commit");
   await upstream.git(["tag", "release"]);
   await upstream.git(["branch", "side"]);
   const repo = await fixture(t);
-  await repo.git(["config", `url.${upstream.directory}.insteadOf`, "git@github.com:sample/source.git"]);
-  await repo.git(["fetch", "--quiet", "--no-tags", "origin", "+refs/heads/main:refs/remotes/origin/main"]);
+  await repo.git(["fetch", "--quiet", "--no-tags", upstream.directory, "+refs/heads/main:refs/remotes/origin/main"]);
   await repo.git(["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"]);
   await repo.git(["switch", "--quiet", "-c", "main", "origin/main"]);
   await rm(join(repo.directory, ".git", "FETCH_HEAD"));
+  const home = await mkdtemp(join(tmpdir(), "bigboard-git-home-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const script = async (name: string, body: string) => { const path = join(home, name); await writeFile(path, `#!/bin/sh\n${body}\n`); await chmod(path, 0o755); return path; };
+  const transport = await script("transport", `[ "$1" = "-G" ] && exit 1\necho "$*" >> "${join(home, "transport.calls")}"\nexec git upload-pack "${upstream.directory}"`);
+  const marker = join(home, "marker");
+  const intruder = await script("intruder", `echo ran >> "${marker}"\nexit 1`);
+  await writeFile(join(home, "gitconfig"), `[core]\n\tsshCommand = ${transport}\n`);
+  const saved = new Map(["GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "GIT_SSH_COMMAND", "GIT_SSH", "GIT_ASKPASS", "SSH_ASKPASS", "GIT_DIR"].map(name => [name, process.env[name]] as const));
+  t.after(() => { for (const [name, value] of saved) { if (value === undefined) delete process.env[name]; else process.env[name] = value; } });
+  for (const name of saved.keys()) delete process.env[name];
+  process.env.GIT_CONFIG_GLOBAL = join(home, "gitconfig");
+  process.env.GIT_CONFIG_NOSYSTEM = "1";
+  const ran = async (path: string) => readFile(path, "utf8").then(() => true, () => false);
+  return { upstream, repo, first, home, marker, intruder, ran, source: await describeRepository(repo.directory) };
+}
+
+test("fetching updates only the default branch's tracking ref and leaves the rest of the clone alone", async (t) => {
+  const { upstream, repo, first, source } = await fetchable(t);
   await writeFile(join(repo.directory, "content.txt"), "one\nlocal edit\n");
   await writeFile(join(upstream.directory, "content.txt"), "one\ntwo\n");
   const second = await upstream.commit("Second upstream commit");
-  const source = await describeRepository(repo.directory);
   const config = await readFile(join(repo.directory, ".git", "config"), "utf8");
   assert.deepEqual(await probeRepository(source), { revision: first, fetchedAt: null });
 
   assert.equal(await fetchRepository(source), true);
   const probe = await probeRepository(source);
   assert.equal(probe.revision, second);
-  assert.ok(Math.abs(Date.parse(probe.fetchedAt!) - Date.now()) < 60_000);
+  assert.ok(Math.abs(Date.parse(probe.fetchedAt!) - Date.now()) < 60_000, `fetch time ${probe.fetchedAt}`);
   assert.equal(await repo.git(["for-each-ref", "--format=%(refname) %(objectname)"]), `refs/heads/main ${first}\nrefs/remotes/origin/HEAD ${second}\nrefs/remotes/origin/main ${second}`);
   assert.equal(await repo.git(["rev-parse", "HEAD"]), first);
   assert.equal(await repo.git(["status", "--porcelain=v1"]), "M content.txt");
@@ -261,10 +277,47 @@ test("fetching updates only the default branch's tracking ref and leaves the res
   await upstream.git(["reset", "--quiet", "--hard", first]);
   assert.equal(await fetchRepository(source), true);
   assert.equal((await probeRepository(source)).revision, first);
-  await repo.git(["config", `url.${join(upstream.directory, "missing")}.insteadOf`, "git@github.com:sample/source.git"]);
-  await repo.git(["config", "--unset", `url.${upstream.directory}.insteadOf`]);
-  assert.equal(await fetchRepository(source), false);
-  assert.equal((await probeRepository(source)).revision, first);
   assert.equal(await fetchRepository({ ...source, id: "sample/elsewhere" }), false);
   assert.equal(await fetchRepository({ ...source, defaultBranch: "side" }), false);
+});
+
+test("a clone's own configuration and hooks cannot run commands or redirect the fetch", async (t) => {
+  const { upstream, repo, first, home, marker, intruder, ran, source } = await fetchable(t);
+  await writeFile(join(upstream.directory, "content.txt"), "one\ntwo\n");
+  const second = await upstream.commit("Second upstream commit");
+  const hook = join(repo.directory, ".git", "hooks", "reference-transaction");
+  await mkdir(join(repo.directory, ".git", "hooks"), { recursive: true });
+  await writeFile(hook, `#!/bin/sh\necho ran >> "${marker}"\n`);
+  await chmod(hook, 0o755);
+
+  const refused: Array<[string, string]> = [
+    ["core.sshCommand", intruder], ["core.askPass", intruder], ["core.gitProxy", intruder], ["credential.helper", `!${intruder}`],
+    ["credential.https://github.com.helper", `!${intruder}`], [`url.${upstream.directory}.insteadOf`, "git@github.com:sample/source.git"],
+    ["remote.origin.uploadpack", intruder], ["protocol.file.allow", "always"], ["http.proxy", "http://proxy.invalid"], ["fetch.bundleURI", "https://bundle.invalid/x"],
+  ];
+  for (const [key, value] of refused) {
+    await repo.git(["config", key, value]);
+    assert.equal(await fetchRepository(source), false, key);
+    await repo.git(["config", "--unset", key]);
+  }
+  await writeFile(join(repo.directory, ".git", "extra"), `[core]\n\tsshCommand = ${intruder}\n`);
+  await repo.git(["config", "include.path", "extra"]);
+  assert.equal(await fetchRepository(source), false, "included core.sshCommand");
+  await repo.git(["config", "--unset", "include.path"]);
+  assert.equal((await probeRepository(source)).revision, first);
+  assert.equal(await ran(join(home, "transport.calls")), false);
+
+  await repo.git(["remote", "set-url", "origin", "http://github.com/sample/source.git"]);
+  assert.equal(await fetchRepository(source), false, "plain http remote");
+  await repo.git(["remote", "set-url", "origin", "git@github.com:sample/source.git"]);
+  process.env.GIT_ASKPASS = intruder;
+  process.env.SSH_ASKPASS = intruder;
+  const other = await fixture(t);
+  process.env.GIT_DIR = join(other.directory, ".git");
+  assert.equal((await describeRepository(repo.directory)).path, source.path);
+  assert.equal(await fetchRepository(source), true);
+  delete process.env.GIT_DIR;
+  assert.equal((await probeRepository(source)).revision, second);
+  assert.equal(await ran(join(home, "transport.calls")), true);
+  assert.equal(await ran(marker), false);
 });

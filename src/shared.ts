@@ -7,6 +7,7 @@ export const COLLECTION_DAYS = 180;
 export const AUTO_REFRESH_HOURS = 6;
 export const STALE_FETCH_DAYS = 7;
 export const FETCH_INTERVAL_MINUTES = 5;
+export const OPEN_WAIT_SECONDS = 45;
 export type PeriodDays = typeof PERIOD_DAYS[number];
 export type BucketInterval = "hour" | "day" | "week";
 export type RepositoryFilter = string;

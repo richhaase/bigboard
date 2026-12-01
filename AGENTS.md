@@ -48,7 +48,10 @@ checklist.
   `refs/remotes/<remote>/<default branch>`, with the user's own Git setup and
   without prompting. Never write local branches, tags, the index, the working
   tree, or Git config, and never run gc or other maintenance. A failed fetch
-  keeps the last fetched history and is reported, never hidden. Tests must not
+  keeps the last fetched history and is reported, never hidden. Treat a
+  clone's own configuration and hooks as untrusted: run no hooks, refuse to
+  fetch when repository-level configuration sets commands, credentials,
+  proxies, URL rewrites, or transports, and test each such case. Tests must not
   reach the network: use `BIGBOARD_FETCH=0`, a fake, or a local remote.
 - Keep board calculations in `src/projection.ts`, shared by the server and the
   panel's embedded-history fallback, so both produce the same results. Never

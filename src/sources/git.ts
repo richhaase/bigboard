@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { spawn } from "node:child_process";
 import { readFile, readdir, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
@@ -15,17 +15,36 @@ function expandHome(path: string): string {
   return path === "~" ? homedir() : path.startsWith("~/") ? join(homedir(), path.slice(2)) : path;
 }
 
-function runGit(args: string[], signal?: AbortSignal, input?: string, timeout = 15_000, environment: Record<string, string> = {}): Promise<string> {
+const REPOSITORY_ENVIRONMENT = ["GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_PREFIX", "GIT_CEILING_DIRECTORIES"];
+const UNSAFE_LOCAL_CONFIG = /^(?:core\.(?:sshcommand|askpass|gitproxy|alternaterefscommand|hookspath|fsmonitor)|credential\..*|url\..*|protocol\..*|http\..*|ssh\..*|remote\..*\.(?:uploadpack|proxy|vcs)|fetch\.bundleuri)$/;
+
+function gitEnvironment(extra: Record<string, string>): NodeJS.ProcessEnv {
+  const environment: NodeJS.ProcessEnv = { ...process.env };
+  for (const name of REPOSITORY_ENVIRONMENT) delete environment[name];
+  return { ...environment, GIT_OPTIONAL_LOCKS: "0", GIT_NO_LAZY_FETCH: "1", GIT_TERMINAL_PROMPT: "0", GIT_PAGER: "cat", ...extra };
+}
+
+function runGit(args: string[], signal?: AbortSignal, input?: string, timeout = 15_000, environment: Record<string, string> = {}, detached = false): Promise<string> {
   return new Promise((resolveOutput, reject) => {
-    const child = execFile("git", ["-c", "core.pager=cat", "-c", "core.fsmonitor=false", "-c", "maintenance.auto=false", ...args], {
-      encoding: "utf8",
-      maxBuffer: MAX_OUTPUT,
-      timeout,
-      signal,
-      env: { ...process.env, GIT_OPTIONAL_LOCKS: "0", GIT_NO_LAZY_FETCH: "1", GIT_TERMINAL_PROMPT: "0", GIT_PAGER: "cat", ...environment },
-    }, (error, stdout) => error ? reject(new Error(signal?.aborted ? "Git collection was cancelled." : "The local Git command could not complete.")) : resolveOutput(stdout));
-    child.stdin?.on("error", () => {});
-    child.stdin?.end(input);
+    const failure = () => reject(new Error(signal?.aborted ? "Git collection was cancelled." : "The local Git command could not complete."));
+    const limit = AbortSignal.timeout(timeout);
+    const child = spawn("git", ["-c", "core.pager=cat", "-c", "core.fsmonitor=false", "-c", "maintenance.auto=false", "-c", "core.hooksPath=/dev/null", ...args], {
+      signal: signal ? AbortSignal.any([signal, limit]) : limit,
+      detached,
+      stdio: ["pipe", "pipe", "ignore"],
+      env: gitEnvironment(environment),
+    });
+    const chunks: Buffer[] = [];
+    let size = 0;
+    child.stdout.on("data", (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > MAX_OUTPUT) child.kill();
+      else chunks.push(chunk);
+    });
+    child.on("error", failure);
+    child.on("close", (code) => code === 0 && size <= MAX_OUTPUT ? resolveOutput(Buffer.concat(chunks).toString("utf8")) : failure());
+    child.stdin.on("error", () => {});
+    child.stdin.end(input);
   });
 }
 
@@ -215,12 +234,24 @@ export async function fetchRepository(repository: ConfiguredRepository, signal?:
     const inspected = await describeRepository(repository.path, signal);
     if (!repository.defaultBranch || inspected.id !== repository.id || inspected.remote !== repository.remote || inspected.defaultBranch !== repository.defaultBranch) return false;
     const common = await gitDirectory(repository.path, signal);
-    const ownSsh = process.env.GIT_SSH_COMMAND || process.env.GIT_SSH || (await runGit([`--git-dir=${common}`, "config", "--get", "core.sshCommand"], signal).catch(() => "")).trim();
+    const git = [`--git-dir=${common}`];
+    const scoped = await runGit([...git, "config", "--list", "--show-scope", "--name-only"], signal);
+    const unsafe = scoped.split("\n").some((line) => {
+      const [scope, key] = line.split("\t");
+      return (scope === "local" || scope === "worktree") && UNSAFE_LOCAL_CONFIG.test(key ?? "");
+    });
+    if (unsafe) return false;
+    const url = (await runGit([...git, "remote", "get-url", repository.remote], signal)).trim();
+    if (githubRepository(url) !== repository.id || /^(?:http|git):/i.test(url)) return false;
+    const ownSsh = process.env.GIT_SSH_COMMAND || process.env.GIT_SSH || (await runGit([...git, "config", "--get", "core.sshCommand"], signal).catch(() => "")).trim();
     await runGit([
-      `--git-dir=${common}`, "-c", "fetch.writeCommitGraph=false", "-c", "fetch.recurseSubmodules=false", ...(ownSsh ? [] : ["-c", "core.sshCommand=ssh -o BatchMode=yes"]),
+      ...git, "-c", "fetch.writeCommitGraph=false", "-c", "fetch.recurseSubmodules=false", "-c", "fetch.bundleURI=", "-c", "core.askPass=",
+      "-c", "core.gitProxy=", "-c", "core.alternateRefsCommand=", "-c", `remote.${repository.remote}.followRemoteHEAD=never`,
+      "-c", "protocol.allow=never", "-c", "protocol.https.allow=always", "-c", "protocol.ssh.allow=always",
+      ...(ownSsh ? [] : ["-c", "core.sshCommand=ssh -o BatchMode=yes"]),
       "fetch", "--quiet", "--no-tags", "--no-prune", "--no-recurse-submodules", "--no-auto-maintenance", "--no-auto-gc", "--refmap=",
       repository.remote, `+refs/heads/${repository.defaultBranch}:refs/remotes/${repository.remote}/${repository.defaultBranch}`,
-    ], signal, undefined, 30_000, { GCM_INTERACTIVE: "never", SSH_ASKPASS_REQUIRE: "never" });
+    ], signal, undefined, 30_000, { GCM_INTERACTIVE: "never", GIT_ASKPASS: "", SSH_ASKPASS: "", SSH_ASKPASS_REQUIRE: "never" }, true);
     return true;
   } catch { return false; }
 }

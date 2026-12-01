@@ -7,7 +7,7 @@ import { collectGitHistory, describeRepository, discoverRepositories, fetchRepos
 import { projectAreas, projectCoverage, projectDigest, projectEvidence, projectPeople, projectSnapshot, snapshotIdFor, validateQuery } from "./projection";
 import { BoardError, describeError } from "./errors";
 export { BoardError } from "./errors";
-import { AUTO_REFRESH_HOURS, COLLECTION_DAYS, FETCH_INTERVAL_MINUTES } from "./shared";
+import { AUTO_REFRESH_HOURS, COLLECTION_DAYS, FETCH_INTERVAL_MINUTES, OPEN_WAIT_SECONDS } from "./shared";
 import type { BoardMetric, ActivityDigest, AreasResult, DiscoveredRepository, BoardQuery, BoardSnapshot, BoardUnchanged, CollectedWorkspace, ConfiguredRepository, EvidenceResult, GitCollectionResult, PanelWorkspace, PeopleResult, RefreshProgress, SourceConfiguration } from "./shared";
 
 export type { EvidenceResult } from "./shared";
@@ -153,16 +153,17 @@ export class BoardStore {
   private fetches(configuration: SourceConfiguration): boolean {
     return configuration.fetch !== false && process.env.BIGBOARD_FETCH !== "0";
   }
-  private async fetchAll(repositories: ConfiguredRepository[], signal: AbortSignal): Promise<Set<string>> {
-    const failed = new Set<string>();
+  private async fetchAll(repositories: ConfiguredRepository[], signal: AbortSignal): Promise<{ failed: Set<string>; skipped: Set<string> }> {
+    const failed = new Set<string>(), skipped = new Set<string>();
     const queue = [...repositories];
     await Promise.all(Array.from({ length: Math.min(6, queue.length) }, async () => {
       for (let repo = queue.shift(); repo; repo = queue.shift()) {
+        if (signal.aborted) { skipped.add(repo.id); continue; }
         this.fetchAttempts.set(repo.id, this.deps.now().getTime());
-        if (signal.aborted || !await this.deps.fetchRepository(repo, signal).catch(() => false)) failed.add(repo.id);
+        if (!await this.deps.fetchRepository(repo, signal).catch(() => false)) failed.add(repo.id);
       }
     }));
-    return failed;
+    return { failed, skipped };
   }
   async refresh(signal?: AbortSignal, onProgress?: ProgressListener, probes?: Probes): Promise<RefreshResult> {
     const active = this.run;
@@ -229,7 +230,8 @@ export class BoardStore {
       if (!probes && this.fetches(configuration)) {
         progress.message = "Fetching default branches.";
         publishProgress();
-        unfetched = await this.fetchAll(configuration.repositories, AbortSignal.any([boundedSignal, AbortSignal.timeout(60_000)]));
+        const { failed, skipped } = await this.fetchAll(configuration.repositories, AbortSignal.any([boundedSignal, AbortSignal.timeout(60_000)]));
+        unfetched = new Set([...failed, ...skipped]);
         boundedSignal.throwIfAborted();
         progress.message = "Collecting Git history.";
         publishProgress();
@@ -253,7 +255,10 @@ export class BoardStore {
       await Promise.all(Array.from({ length: Math.min(4, queue.length) }, async () => {
         for (let repo = queue.shift(); repo; repo = queue.shift()) {
           boundedSignal.throwIfAborted();
-          try { git.push(marked(await this.deps.collectGitHistory(repo, { since, until, signal: boundedSignal }))); }
+          try {
+            const result = await this.deps.collectGitHistory(repo, { since, until, signal: boundedSignal });
+            git.push(marked(result.revision === null && probes?.has(repo.id) ? { ...result, fetchedAt: probes.get(repo.id)!.fetchedAt } : result));
+          }
           catch { git.push(marked({ repository: repo, revision: null, ref: `refs/remotes/${repo.remote}/${repo.defaultBranch}`, shallow: false, partial: false, complete: false, linesComplete: false, records: [], error: "Git history could not be read. Check the selected clone and default remote branch." })); }
           if (progress.status === "running") {
             progress.git.completedRepositories += 1;
@@ -412,7 +417,7 @@ export class BoardStore {
       evidence: (bucketStart?: string, cursor?: string, personId?: string): EvidenceResult => projectEvidence(board, workspace, board.snapshotId, bucketStart, cursor, personId),
     };
   }
-  async bringUpToDate(waitMilliseconds = 45_000): Promise<boolean> {
+  async bringUpToDate(waitMilliseconds = OPEN_WAIT_SECONDS * 1000): Promise<boolean> {
     if (process.env.BIGBOARD_AUTO_REFRESH === "0") return false;
     const { configuration, collection, refresh } = this.workspace();
     if (!configuration.repositories.length) return false;
@@ -421,21 +426,23 @@ export class BoardStore {
     const started = Date.now();
     let probes: Probes | undefined;
     if (!this.run && refresh?.status !== "running") {
-      const probe = async (): Promise<Probes> => { const signal = AbortSignal.timeout(15_000); return new Map(await Promise.all(configuration.repositories.map(async repo => [repo.id, await this.deps.probeRepository(repo, signal)] as const))); };
+      const remaining = () => Math.max(1, waitMilliseconds - (Date.now() - started));
+      const probe = async (): Promise<Probes> => { const signal = AbortSignal.timeout(Math.min(15_000, remaining())); return new Map(await Promise.all(configuration.repositories.map(async repo => [repo.id, await this.deps.probeRepository(repo, signal)] as const))); };
       probes = await probe();
       if (this.fetches(configuration)) {
         const now = this.deps.now().getTime();
-        const due = configuration.repositories.filter(repo => now - Math.max(Date.parse(probes!.get(repo.id)!.fetchedAt ?? "") || 0, this.fetchAttempts.get(repo.id) ?? 0) >= FETCH_INTERVAL_MINUTES * 60_000);
+        const last = (repo: ConfiguredRepository) => Math.max(Date.parse(probes!.get(repo.id)!.fetchedAt ?? "") || 0, this.fetchAttempts.get(repo.id) ?? 0);
+        const due = configuration.repositories.filter(repo => now - last(repo) >= FETCH_INTERVAL_MINUTES * 60_000).sort((a, b) => last(a) - last(b));
         if (due.length) {
-          const failed = await this.fetchAll(due, AbortSignal.timeout(Math.min(20_000, waitMilliseconds)));
+          const { failed, skipped } = await this.fetchAll(due, AbortSignal.timeout(Math.min(20_000, remaining())));
           probes = await probe();
-          for (const repo of due) probes.get(repo.id)!.fetchFailed = failed.has(repo.id);
+          for (const repo of due) if (!skipped.has(repo.id)) probes.get(repo.id)!.fetchFailed = failed.has(repo.id);
         }
       }
       const moved = configuration.repositories.some(repo => {
         const collected = collection.git.find(value => value.repository.id === repo.id);
         const found = probes!.get(repo.id)!;
-        return !collected || collected.revision !== found.revision || (collected.fetchedAt ?? null) !== found.fetchedAt || (found.fetchFailed !== undefined && found.fetchFailed !== Boolean(collected.fetchFailed));
+        return !collected || (collected.revision !== null && collected.revision !== found.revision) || (collected.fetchedAt ?? null) !== found.fetchedAt || (found.fetchFailed !== undefined && found.fetchFailed !== Boolean(collected.fetchFailed));
       });
       if (!moved) { this.refreshIfStale(); return false; }
     }

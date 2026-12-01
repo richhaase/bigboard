@@ -29,6 +29,7 @@ function fixtures() {
   let records = repos.flatMap((repo, repoIndex) => Array.from({ length: 28 }, (_, day) => commit(repo.id, repoIndex * 100 + day, new Date(NOW.getTime() - (day + 0.5) * DAY).toISOString())));
   const calls = { describe: 0, native: 0, git: 0, probe: 0, fetch: 0 };
   let onFetch: (id: string) => boolean = () => true;
+  const broken = new Set<string>();
   const tips = new Map<string, { revision: string | null; fetchedAt: string | null }>();
   const tip = (id: string) => tips.get(id) ?? { revision: "a".repeat(40), fetchedAt: null };
   let beforeGit: (() => Promise<void>) | undefined;
@@ -40,6 +41,7 @@ function fixtures() {
       calls.git += 1;
       assert.equal(Date.parse(options.until) - Date.parse(options.since), 180 * DAY);
       await beforeGit?.();
+      if (broken.has(repository.id)) return { repository, revision: null, fetchedAt: null, ref: `refs/remotes/origin/${repository.defaultBranch}`, shallow: false, partial: false, complete: false, linesComplete: false, records: [], error: "The clone's GitHub identity changed. Reconfigure the source before collecting it." };
       const selected = records.filter(record => record.repository === repository.id);
       return { repository, revision: tip(repository.id).revision, fetchedAt: tip(repository.id).fetchedAt, ref: `refs/remotes/origin/${repository.defaultBranch}`, shallow: false, partial: false, complete: true, linesComplete: selected.every(record => record.additions !== null && record.deletions !== null), records: selected, error: null };
     },
@@ -50,6 +52,7 @@ function fixtures() {
     dependencies, calls,
     setTip: (id: string, revision: string | null, fetchedAt: string | null = null) => { tips.set(id, { revision, fetchedAt }); },
     onFetch: (value: (id: string) => boolean) => { onFetch = value; },
+    failCollection: (id: string) => { broken.add(id); },
     setRecords: (value: ActivityRecord[]) => { records = value; },
     delayGit: (value: () => Promise<void>) => { beforeGit = value; },
   };
@@ -946,4 +949,62 @@ test("opening fetches clones not fetched recently, collects what the fetch broug
   assert.equal(failed.totals.commits, current.totals.commits);
   assert.equal(await later.bringUpToDate(), false);
   assert.equal(data.calls.fetch, 5);
+});
+
+test("opening does not mark clones it had no time to fetch, and a clone that cannot be collected does not force a refresh every time", async t => {
+  const { data, directory } = await installation(t);
+  if (process.env.BIGBOARD_FETCH === "0" || process.env.BIGBOARD_AUTO_REFRESH === "0") return;
+  const extra: ConfiguredRepository[] = Array.from({ length: 8 }, (_, index) => ({ id: `example/extra-${index}`, path: `/example/extra-${index}`, remote: "origin", defaultBranch: "main" }));
+  const all = [...repos, ...extra];
+  const attempted: string[] = [];
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  let hold = false;
+  const store = new BoardStore(directory, {
+    ...data.dependencies,
+    describeRepository: async (path: string) => all.find(repo => repo.path === path)!,
+    fetchRepository: async (repository: ConfiguredRepository, signal?: AbortSignal) => {
+      attempted.push(repository.id);
+      if (!hold) return true;
+      await Promise.race([held, new Promise<void>(resolve => signal?.addEventListener("abort", () => resolve()))]);
+      return false;
+    },
+  });
+  t.after(() => store.close());
+  await store.configure(all.map(repo => repo.path), false);
+  await store.refresh();
+  assert.equal(attempted.length, 10);
+  const later = new BoardStore(directory, { ...data.dependencies, now: () => new Date(NOW.getTime() + 600_000), describeRepository: async (path: string) => all.find(repo => repo.path === path)!, fetchRepository: async (repository: ConfiguredRepository, signal?: AbortSignal) => {
+    attempted.push(repository.id);
+    await Promise.race([held, new Promise<void>(resolve => signal?.addEventListener("abort", () => resolve()))]);
+    return false;
+  } });
+  t.after(() => later.close());
+  hold = true;
+  attempted.length = 0;
+  await later.bringUpToDate(150);
+  release();
+  assert.equal(attempted.length, 6);
+  const board = await later.open();
+  const failed = board.coverage.repositories.filter(repo => repo.fetchFailed).map(repo => repo.repository).sort();
+  assert.deepEqual(failed, [...attempted].sort());
+  attempted.length = 0;
+  await later.bringUpToDate(150);
+  assert.deepEqual([...attempted].sort(), all.map(repo => repo.id).filter(id => !failed.includes(id)).sort());
+});
+
+test("a clone whose collection fails is not judged changed on every open", async t => {
+  const { store, data } = await installation(t);
+  if (process.env.BIGBOARD_AUTO_REFRESH === "0") return;
+  await store.configure(undefined, true, 0);
+  data.setTip("example/widget", "a".repeat(40), "2026-11-17T11:59:00.000Z");
+  data.setTip("example/other", "a".repeat(40), "2026-11-17T11:59:00.000Z");
+  data.failCollection("example/other");
+  await store.refresh();
+  const collections = data.calls.git;
+  assert.equal(await store.bringUpToDate(), true);
+  assert.equal(data.calls.git, collections + 1);
+  assert.equal(await store.bringUpToDate(), false);
+  assert.equal(await store.bringUpToDate(), false);
+  assert.equal(data.calls.git, collections + 1);
 });

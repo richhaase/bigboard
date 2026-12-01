@@ -6,7 +6,7 @@ import { BoardStore } from "./core";
 import { describeError } from "./errors";
 import { embedPanelData } from "./panel-data";
 import { boardText, digestText, evidenceText, peopleText } from "./format";
-import { APP_VERSION, AUTO_REFRESH_HOURS, BOARD_RESOURCE_URI, COLLECTION_DAYS, FETCH_INTERVAL_MINUTES, PERIOD_DAYS } from "./shared";
+import { APP_VERSION, AUTO_REFRESH_HOURS, BOARD_RESOURCE_URI, COLLECTION_DAYS, FETCH_INTERVAL_MINUTES, OPEN_WAIT_SECONDS, PERIOD_DAYS } from "./shared";
 import { BIGBOARD_ICON_DATA_URL } from "./branding";
 
 const boardId = z.string().uuid();
@@ -32,8 +32,8 @@ export function createBigboardServer(html: string, store: BoardStore): McpServer
     { description: "Activity and People views for configured repositories", icons, _meta: resourceMeta },
     async () => ({ contents: [{ uri: BOARD_RESOURCE_URI, mimeType: RESOURCE_MIME_TYPE, text: panelHtml(html, store), _meta: resourceMeta }] }));
   registerAppTool(server, "open_board", {
-    title: "Open BigBoard", description: `Open Activity or People for configured repositories. Omit board_id for an independent board or provide its exact ID to reopen it. Opening first fetches each clone's default branch from its remote, unless it was fetched in the last ${FETCH_INTERVAL_MINUTES} minutes or fetching is off, then collects the clones that changed, so the board opens current. This can take up to 45 seconds. Clones that cannot be fetched keep their last fetched history and are marked in the board's coverage. When nothing has been collected or the collection is over ${AUTO_REFRESH_HOURS} hours old, opening starts a background fetch and collection; read_board shows its progress.`,
-    inputSchema: { board_id: boardId.optional(), view: z.enum(["activity", "people"]).optional() }, annotations: { ...annotations, readOnlyHint: false }, _meta: { ui: { resourceUri: BOARD_RESOURCE_URI, visibility: ["model", "app"] } },
+    title: "Open BigBoard", description: `Open Activity or People for configured repositories. Omit board_id for an independent board or provide its exact ID to reopen it. Opening first fetches each clone's default branch from its remote, unless it was fetched in the last ${FETCH_INTERVAL_MINUTES} minutes or fetching is off, then collects the clones that changed, so the board opens current. This can take up to ${OPEN_WAIT_SECONDS} seconds. Clones that cannot be fetched keep their last fetched history and are marked in the board's coverage. When nothing has been collected or the collection is over ${AUTO_REFRESH_HOURS} hours old, opening starts a background fetch and collection; read_board shows its progress.`,
+    inputSchema: { board_id: boardId.optional(), view: z.enum(["activity", "people"]).optional() }, annotations: { ...annotations, readOnlyHint: false, openWorldHint: true }, _meta: { ui: { resourceUri: BOARD_RESOURCE_URI, visibility: ["model", "app"] } },
   }, ({ board_id,view }) => result(async () => { await store.bringUpToDate(); return { ...await store.open(board_id), initialView: view ?? "activity" }; }, boardText));
   server.registerTool("read_board", {
     title: "Read BigBoard", description: "Read the board snapshot and Git collection progress. Pass known_snapshot_id while polling to receive only the current progress when the snapshot matches.",
@@ -74,7 +74,7 @@ export function createBigboardServer(html: string, store: BoardStore): McpServer
   }, ({ paths,add_paths,remove,import_native,fetch,expected_revision }) => result(() => store.configure(paths,import_native === true,expected_revision,{ ...(add_paths === undefined ? {} : { add: add_paths }), ...(remove === undefined ? {} : { remove }), ...(fetch === undefined ? {} : { fetch }) })));
   server.registerTool("refresh_sources", {
     title: "Refresh BigBoard sources", description: `Fetch each configured clone's default branch from its remote into its remote-tracking ref, unless fetching is off, then collect ${COLLECTION_DAYS} days of Git history by author date from those refs. Fetching never prompts and changes no local branch, working tree, index or Git config. Saves the collection time and coverage, and lists clones that could not be fetched in notFetched. May take up to 150 seconds. If this server or another BigBoard process is already collecting the current sources, waits for that collection and returns its result with joined:true instead of starting another. Use read_board or request MCP progress notifications to track the refresh.`,
-    inputSchema: {}, annotations: { ...annotations, readOnlyHint: false }, _meta: { ui: { visibility: ["model", "app"] } },
+    inputSchema: {}, annotations: { ...annotations, readOnlyHint: false, openWorldHint: true }, _meta: { ui: { visibility: ["model", "app"] } },
   }, (_,extra) => {
     let lastProgress = -1;
     return result(() => store.refresh(extra.signal, progress => {

@@ -135,7 +135,12 @@ only that default branch into its remote-tracking ref, with your own Git
 credentials and without prompting. It never changes local branches, the
 working tree, the index, tags, or Git config, and runs no maintenance. A clone
 that cannot be fetched, for example offline, keeps its last fetched history
-and is marked in coverage and in the refresh result's `notFetched`. To stop
+and is marked in coverage and in the refresh result's `notFetched`. BigBoard
+also declines to fetch a clone whose own Git configuration, as opposed to
+your user-level configuration, sets an SSH command, credential helper, proxy,
+URL rewrite, or transport option, and a clone whose remote uses plain `http`
+or `git`. Git hooks never run for BigBoard's commands. A credential helper's
+own dialog, such as a keychain prompt, is outside BigBoard's control. To stop
 BigBoard fetching, ask the agent to turn fetching off, which calls
 `configure_sources` with `fetch:false`, or set `BIGBOARD_FETCH=0` in the
 server's environment. The board shows when each clone last recorded a fetch
