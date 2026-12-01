@@ -43,11 +43,10 @@ jobs:
           path: tagged
           fetch-depth: 0
           persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: tagged/.node-version
-          cache: npm
-          cache-dependency-path: tagged/package-lock.json
       - name: Check the tag is the released version on main
         working-directory: tagged
         run: |
@@ -66,8 +65,13 @@ jobs:
         working-directory: tagged
         run: |
           set -euo pipefail
-          npm ci
-          npm run check
+          if [[ -f pnpm-lock.yaml ]]; then
+            pnpm install --frozen-lockfile
+            pnpm run check
+          else
+            npm ci
+            npm run check
+          fi
           test -z "$(git status --porcelain -- bundle)"
       - name: Publish the GitHub release
         run: |
