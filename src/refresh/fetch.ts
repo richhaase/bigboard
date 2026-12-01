@@ -33,8 +33,7 @@ export class Fetcher {
             continue;
           }
           this.attempts.set(repo.id, this.deps.now().getTime());
-          if (!(await this.deps.fetchRepository(repo, signal).catch(() => false)))
-            failed.add(repo.id);
+          if (!(await this.deps.fetchRepository(repo, signal))) failed.add(repo.id);
         }
       }),
     );

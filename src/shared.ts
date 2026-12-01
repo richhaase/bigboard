@@ -68,6 +68,33 @@ export interface GitCollectionResult {
   fetchFailed?: boolean;
 }
 
+export function trackingRef(
+  repository: Pick<ConfiguredRepository, "remote" | "defaultBranch">,
+): string {
+  return `refs/remotes/${repository.remote}/${repository.defaultBranch}`;
+}
+
+export function commitUrl(repository: string, sha: string): string {
+  return `https://github.com/${repository}/commit/${sha}`;
+}
+
+export function emptyCollection(
+  repository: ConfiguredRepository,
+  error: string | null,
+): GitCollectionResult {
+  return {
+    repository,
+    revision: null,
+    ref: trackingRef(repository),
+    shallow: false,
+    partial: false,
+    complete: false,
+    linesComplete: false,
+    records: [],
+    error,
+  };
+}
+
 export interface CollectedWorkspace {
   id: string;
   configRevision: number;

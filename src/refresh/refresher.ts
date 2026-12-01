@@ -6,6 +6,7 @@ import {
   COLLECTION_DAYS,
   type CollectedWorkspace,
   type ConfiguredRepository,
+  emptyCollection,
   type GitCollectionResult,
   type RefreshProgress,
   type SourceConfiguration,
@@ -45,17 +46,10 @@ interface RefreshRun {
 }
 
 function unreadable(repository: ConfiguredRepository): GitCollectionResult {
-  return {
+  return emptyCollection(
     repository,
-    revision: null,
-    ref: `refs/remotes/${repository.remote}/${repository.defaultBranch}`,
-    shallow: false,
-    partial: false,
-    complete: false,
-    linesComplete: false,
-    records: [],
-    error: "Git history could not be read. Check the selected clone and default remote branch.",
-  };
+    "Git history could not be read. Check the selected clone and default remote branch.",
+  );
 }
 
 function reusable(collected: GitCollectionResult | undefined, probe: Probe | undefined): boolean {

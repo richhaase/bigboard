@@ -25,7 +25,7 @@ import type {
   RepositoryCoverage,
   RepositoryTotal,
 } from "./shared";
-import { MAX_EVIDENCE_FILES, PERIOD_DAYS } from "./shared";
+import { MAX_EVIDENCE_FILES, PERIOD_DAYS, trackingRef } from "./shared";
 
 const PAGE_SIZE = 25;
 const MAX_BUCKET_RECORDS = 420;
@@ -119,7 +119,7 @@ export function projectCoverage(
       ...(git?.fetchFailed ? { fetchFailed: true } : {}),
       repository: repo.id,
       revision: git?.revision ?? null,
-      ref: git?.ref ?? `refs/remotes/${repo.remote}/${repo.defaultBranch}`,
+      ref: git?.ref ?? trackingRef(repo),
       shallow: git?.shallow ?? false,
       partial: git?.partial ?? false,
       historyComplete: git?.complete ?? false,

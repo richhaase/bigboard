@@ -1,4 +1,4 @@
-import type { ActivityRecord, PanelWorkspace } from "./shared";
+import { type ActivityRecord, commitUrl, type PanelWorkspace } from "./shared";
 import { DAY } from "./time";
 
 export const PANEL_DATA_OPEN = '<script type="application/json" id="bigboard-data">';
@@ -128,7 +128,7 @@ export function parsePanelData(text: string | null | undefined): PanelWorkspace 
                 additions,
                 deletions,
                 files: [],
-                url: `https://github.com/${repository}/commit/${sha}`,
+                url: commitUrl(repository, sha),
               };
             },
           ),

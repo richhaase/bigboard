@@ -2,13 +2,14 @@ import { spawn } from "node:child_process";
 import { readdir, readFile, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
+import { z } from "zod";
 import type {
   ActivityRecord,
   ConfiguredRepository,
   FileChange,
   GitCollectionResult,
 } from "../shared";
-import { MAX_EVIDENCE_FILES } from "../shared";
+import { commitUrl, emptyCollection, MAX_EVIDENCE_FILES } from "../shared";
 
 const MAX_COMMITS = 20_000;
 const MAX_OUTPUT = 16 * 1024 * 1024;
@@ -56,13 +57,17 @@ function gitEnvironment(extra: Record<string, string>): NodeJS.ProcessEnv {
   };
 }
 
+interface GitOptions {
+  signal?: AbortSignal;
+  input?: string;
+  timeout?: number;
+  environment?: Record<string, string>;
+  detached?: boolean;
+}
+
 function runGit(
   args: string[],
-  signal?: AbortSignal,
-  input?: string,
-  timeout = 15_000,
-  environment: Record<string, string> = {},
-  detached = false,
+  { signal, input, timeout = 15_000, environment = {}, detached = false }: GitOptions = {},
 ): Promise<string> {
   return new Promise((resolveOutput, reject) => {
     const failure = () =>
@@ -133,7 +138,9 @@ export function githubRepository(remote: string): string | null {
 
 async function gitDirectory(path: string, signal?: AbortSignal): Promise<string> {
   return (
-    await runGit(["-C", path, "rev-parse", "--path-format=absolute", "--git-common-dir"], signal)
+    await runGit(["-C", path, "rev-parse", "--path-format=absolute", "--git-common-dir"], {
+      signal,
+    })
   ).trim();
 }
 
@@ -151,7 +158,7 @@ export async function describeRepository(
   const common = await gitDirectory(canonical, signal);
   const listing = await runGit(
     [`--git-dir=${common}`, "config", "--local", "--get-regexp", "^remote\\..*\\.url$"],
-    signal,
+    { signal },
   ).catch(() => {
     throw new Error("This clone has no readable GitHub remote.");
   });
@@ -175,13 +182,14 @@ export async function describeRepository(
     throw new Error("This clone has no supported github.com remote.");
   }
   const prefix = `refs/remotes/${selected.remote}/`;
-  const head = await runGit(
-    [`--git-dir=${common}`, "symbolic-ref", "--quiet", `${prefix}HEAD`],
+  const head = await runGit([`--git-dir=${common}`, "symbolic-ref", "--quiet", `${prefix}HEAD`], {
     signal,
-  ).catch(() => "");
+  }).catch(() => "");
   let defaultBranch = head.trim().startsWith(prefix) ? head.trim().slice(prefix.length) : "";
   if (defaultBranch) {
-    const valid = await runGit(["check-ref-format", `refs/heads/${defaultBranch}`], signal).then(
+    const valid = await runGit(["check-ref-format", `refs/heads/${defaultBranch}`], {
+      signal,
+    }).then(
       () => true,
       () => false,
     );
@@ -189,6 +197,12 @@ export async function describeRepository(
   }
   return { id: selected.id, path: canonical, remote: selected.remote, defaultBranch };
 }
+
+const NATIVE_CONFIG = z.object({
+  sourceRoots: z.array(z.string()),
+  repositories: z.array(z.string()),
+  exclude: z.array(z.string()).optional(),
+});
 
 function excluded(id: string, patterns: string[]): boolean {
   return patterns.some(pattern => {
@@ -267,11 +281,7 @@ export async function discoverRepositories(
   roots: string[],
   signal?: AbortSignal,
 ): Promise<ConfiguredRepository[]> {
-  if (
-    !roots.length ||
-    roots.length > 20 ||
-    !roots.every(root => typeof root === "string" && isAbsolute(expandHome(root)))
-  )
+  if (!roots.length || roots.length > 20 || !roots.every(root => isAbsolute(expandHome(root))))
     throw new Error("Choose 1 to 20 absolute folders to search for clones.");
   const found = new Map<string, ConfiguredRepository>();
   for (const repo of await describeClones(
@@ -302,27 +312,13 @@ export async function importNativeSources(signal?: AbortSignal): Promise<Configu
   } catch {
     throw new Error("Native BigBoard settings could not be read.");
   }
-  const config = value as {
-    sourceRoots?: unknown;
-    repositories?: unknown;
-    exclude?: unknown;
-  } | null;
-  if (
-    !config ||
-    !Array.isArray(config.sourceRoots) ||
-    !Array.isArray(config.repositories) ||
-    !config.sourceRoots.every(item => typeof item === "string") ||
-    !config.repositories.every(item => typeof item === "string") ||
-    (config.exclude !== undefined &&
-      (!Array.isArray(config.exclude) || !config.exclude.every(item => typeof item === "string")))
-  ) {
+  const parsed = NATIVE_CONFIG.safeParse(value);
+  if (!parsed.success)
     throw new Error("Native BigBoard settings do not contain a valid repository selection.");
-  }
-  const patterns = (config.exclude ?? []) as string[];
+  const config = parsed.data;
+  const patterns = config.exclude ?? [];
   const selected = new Set(
-    (config.repositories as string[])
-      .map(id => id.toLowerCase())
-      .filter(id => !excluded(id, patterns)),
+    config.repositories.map(id => id.toLowerCase()).filter(id => !excluded(id, patterns)),
   );
   if (selected.size > 2000 || config.sourceRoots.length > 100)
     throw new Error("Native BigBoard selection exceeds the import limit.");
@@ -330,7 +326,7 @@ export async function importNativeSources(signal?: AbortSignal): Promise<Configu
   const found = new Map<string, ConfiguredRepository>();
   for (const repo of await describeClones(
     await findClones(
-      config.sourceRoots as string[],
+      config.sourceRoots,
       "Narrow the native source folders or configure explicit clone paths.",
       signal,
     ),
@@ -377,7 +373,7 @@ function parseHeaders(
       additions: null,
       deletions: null,
       files: [],
-      url: `https://github.com/${repository.id}/commit/${sha}`,
+      url: commitUrl(repository.id, sha),
     });
   }
   return { records, count: Math.floor(tokens.length / 5), invalid };
@@ -419,6 +415,18 @@ function parseNumstat(output: string): Map<string, FileChange[]> {
   return result;
 }
 
+async function cloneMismatch(
+  repository: ConfiguredRepository,
+  signal?: AbortSignal,
+): Promise<string | null> {
+  const inspected = await describeRepository(repository.path, signal);
+  if (inspected.id !== repository.id || inspected.remote !== repository.remote)
+    return "The clone's GitHub identity changed. Reconfigure the source before collecting it.";
+  if (!repository.defaultBranch || inspected.defaultBranch !== repository.defaultBranch)
+    return "The clone's remote default branch is unavailable or changed. Update the clone's remote HEAD and reconfigure the source.";
+  return null;
+}
+
 export async function probeRepository(
   repository: ConfiguredRepository,
   signal?: AbortSignal,
@@ -441,7 +449,7 @@ export async function probeRepository(
           "--end-of-options",
           `refs/remotes/${repository.remote}/${repository.defaultBranch}^{commit}`,
         ],
-        signal,
+        { signal },
       ).catch(() => "")
     ).trim();
     return { revision: OID.test(revision) ? revision : null, fetchedAt };
@@ -455,31 +463,25 @@ export async function fetchRepository(
   signal?: AbortSignal,
 ): Promise<boolean> {
   try {
-    const inspected = await describeRepository(repository.path, signal);
-    if (
-      !repository.defaultBranch ||
-      inspected.id !== repository.id ||
-      inspected.remote !== repository.remote ||
-      inspected.defaultBranch !== repository.defaultBranch
-    )
-      return false;
+    if (await cloneMismatch(repository, signal)) return false;
     const common = await gitDirectory(repository.path, signal);
     const git = [`--git-dir=${common}`];
-    const scoped = await runGit(
-      [...git, "config", "--list", "--show-scope", "--name-only"],
+    const scoped = await runGit([...git, "config", "--list", "--show-scope", "--name-only"], {
       signal,
-    );
+    });
     const unsafe = scoped.split("\n").some(line => {
       const [scope, key] = line.split("\t");
       return (scope === "local" || scope === "worktree") && UNSAFE_LOCAL_CONFIG.test(key ?? "");
     });
     if (unsafe) return false;
-    const url = (await runGit([...git, "remote", "get-url", repository.remote], signal)).trim();
+    const url = (await runGit([...git, "remote", "get-url", repository.remote], { signal })).trim();
     if (githubRepository(url) !== repository.id || /^(?:http|git):/i.test(url)) return false;
     const ownSsh =
       process.env.GIT_SSH_COMMAND ||
       process.env.GIT_SSH ||
-      (await runGit([...git, "config", "--get", "core.sshCommand"], signal).catch(() => "")).trim();
+      (
+        await runGit([...git, "config", "--get", "core.sshCommand"], { signal }).catch(() => "")
+      ).trim();
     await runGit(
       [
         ...git,
@@ -515,11 +517,17 @@ export async function fetchRepository(
         repository.remote,
         `+refs/heads/${repository.defaultBranch}:refs/remotes/${repository.remote}/${repository.defaultBranch}`,
       ],
-      signal,
-      undefined,
-      30_000,
-      { GCM_INTERACTIVE: "never", GIT_ASKPASS: "", SSH_ASKPASS: "", SSH_ASKPASS_REQUIRE: "never" },
-      true,
+      {
+        signal,
+        timeout: 30_000,
+        environment: {
+          GCM_INTERACTIVE: "never",
+          GIT_ASKPASS: "",
+          SSH_ASKPASS: "",
+          SSH_ASKPASS_REQUIRE: "never",
+        },
+        detached: true,
+      },
     );
     return true;
   } catch {
@@ -527,22 +535,70 @@ export async function fetchRepository(
   }
 }
 
+async function attachLineEvidence(
+  git: string[],
+  records: ActivityRecord[],
+  deadline: number,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  let failed = false;
+  for (let start = 0; start < records.length; start += 100) {
+    signal?.throwIfAborted();
+    const batch = records.slice(start, start + 100);
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) return true;
+    try {
+      const output = await runGit(
+        [
+          ...git,
+          "log",
+          "--no-walk=unsorted",
+          "--stdin",
+          "--root",
+          "-M50%",
+          "-l1000",
+          "--no-ext-diff",
+          "--no-textconv",
+          "--no-color",
+          "--no-relative",
+          "--no-show-signature",
+          "--ignore-submodules=none",
+          "--format=%x00%H%x00",
+          "--numstat",
+          "-z",
+          "--",
+        ],
+        {
+          signal,
+          input: `${batch.map(record => record.sha).join("\n")}\n`,
+          timeout: Math.min(15_000, remaining),
+        },
+      );
+      const changes = parseNumstat(output);
+      for (const record of batch) {
+        const files = changes.get(record.sha);
+        if (!files) {
+          failed = true;
+          continue;
+        }
+        record.additions = files.reduce((sum, file) => sum + (file.additions ?? 0), 0);
+        record.deletions = files.reduce((sum, file) => sum + (file.deletions ?? 0), 0);
+        record.files = files.slice(0, MAX_EVIDENCE_FILES);
+        record.filesTruncated = files.length > MAX_EVIDENCE_FILES;
+      }
+    } catch {
+      if (signal?.aborted) throw new Error("Git collection was cancelled.");
+      failed = true;
+    }
+  }
+  return failed;
+}
+
 export async function collectGitHistory(
   repository: ConfiguredRepository,
   options: { since: string; until: string; signal?: AbortSignal },
 ): Promise<GitCollectionResult> {
-  const result: GitCollectionResult = {
-    repository,
-    revision: null,
-    ref: `refs/remotes/${repository.remote}/${repository.defaultBranch}`,
-    shallow: false,
-    partial: false,
-    complete: false,
-    linesComplete: false,
-    records: [],
-    error: null,
-    fetchedAt: null,
-  };
+  const result: GitCollectionResult = { ...emptyCollection(repository, null), fetchedAt: null };
   const notes: string[] = [];
   const deadline = Date.now() + 30_000;
   try {
@@ -550,15 +606,8 @@ export async function collectGitHistory(
       until = Date.parse(options.until);
     if (!Number.isFinite(since) || !Number.isFinite(until) || since >= until)
       throw new Error("Choose a valid Git collection interval.");
-    const inspected = await describeRepository(repository.path, options.signal);
-    if (inspected.id !== repository.id || inspected.remote !== repository.remote)
-      throw new Error(
-        "The clone's GitHub identity changed. Reconfigure the source before collecting it.",
-      );
-    if (!repository.defaultBranch || inspected.defaultBranch !== repository.defaultBranch)
-      throw new Error(
-        "The clone's remote default branch is unavailable or changed. Update the clone's remote HEAD and reconfigure the source.",
-      );
+    const mismatch = await cloneMismatch(repository, options.signal);
+    if (mismatch) throw new Error(mismatch);
     const common = await gitDirectory(repository.path, options.signal);
     result.fetchedAt = await stat(join(common, "FETCH_HEAD")).then(
       value => value.mtime.toISOString(),
@@ -576,21 +625,20 @@ export async function collectGitHistory(
     result.revision = (
       await runGit(
         [...git, "rev-parse", "--verify", "--quiet", "--end-of-options", `${result.ref}^{commit}`],
-        options.signal,
-      ).catch(() => {
-        throw new Error(
-          "The clone's remote-tracking default branch has not been fetched. Fetch the clone, then refresh.",
-        );
-      })
+        { signal: options.signal },
+      ).catch(() => "")
     ).trim();
     if (!OID.test(result.revision))
       throw new Error(
         "The clone's remote-tracking default branch has not been fetched. Fetch the clone, then refresh.",
       );
     result.shallow =
-      (await runGit([...git, "rev-parse", "--is-shallow-repository"], options.signal)).trim() ===
-      "true";
-    const config = await runGit([...git, "config", "--local", "--list"], options.signal);
+      (
+        await runGit([...git, "rev-parse", "--is-shallow-repository"], { signal: options.signal })
+      ).trim() === "true";
+    const config = await runGit([...git, "config", "--local", "--list"], {
+      signal: options.signal,
+    });
     result.partial = config
       .split("\n")
       .some(
@@ -612,7 +660,7 @@ export async function collectGitHistory(
         result.revision,
         "--",
       ],
-      options.signal,
+      { signal: options.signal },
     );
     const parsed = parseHeaders(header, repository);
     result.complete =
@@ -627,59 +675,8 @@ export async function collectGitHistory(
       .filter(
         record => Date.parse(record.timestamp) >= since && Date.parse(record.timestamp) < until,
       );
-    let linesFailed = false;
-    if (!result.partial) {
-      for (let start = 0; start < result.records.length; start += 100) {
-        options.signal?.throwIfAborted();
-        const batch = result.records.slice(start, start + 100);
-        const remaining = deadline - Date.now();
-        if (remaining <= 0) {
-          linesFailed = true;
-          break;
-        }
-        try {
-          const output = await runGit(
-            [
-              ...git,
-              "log",
-              "--no-walk=unsorted",
-              "--stdin",
-              "--root",
-              "-M50%",
-              "-l1000",
-              "--no-ext-diff",
-              "--no-textconv",
-              "--no-color",
-              "--no-relative",
-              "--no-show-signature",
-              "--ignore-submodules=none",
-              "--format=%x00%H%x00",
-              "--numstat",
-              "-z",
-              "--",
-            ],
-            options.signal,
-            `${batch.map(record => record.sha).join("\n")}\n`,
-            Math.min(15_000, remaining),
-          );
-          const changes = parseNumstat(output);
-          for (const record of batch) {
-            const files = changes.get(record.sha);
-            if (!files) {
-              linesFailed = true;
-              continue;
-            }
-            record.additions = files.reduce((sum, file) => sum + (file.additions ?? 0), 0);
-            record.deletions = files.reduce((sum, file) => sum + (file.deletions ?? 0), 0);
-            record.files = files.slice(0, MAX_EVIDENCE_FILES);
-            record.filesTruncated = files.length > MAX_EVIDENCE_FILES;
-          }
-        } catch {
-          if (options.signal?.aborted) throw new Error("Git collection was cancelled.");
-          linesFailed = true;
-        }
-      }
-    }
+    const linesFailed =
+      !result.partial && (await attachLineEvidence(git, result.records, deadline, options.signal));
     result.linesComplete = result.records.every(
       record => record.additions !== null && record.deletions !== null,
     );
