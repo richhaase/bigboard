@@ -203,7 +203,7 @@ function repositoryTotals(
     value.commits += 1;
     value.additions += record.additions ?? 0;
     value.deletions += record.deletions ?? 0;
-    people.get(record.repository)!.add(gitPersonId(record));
+    people.get(record.repository)?.add(gitPersonId(record));
     const index = edgeIndex(edges, record.timestamp);
     if (index >= 0) value.series[index] += 1;
   }
