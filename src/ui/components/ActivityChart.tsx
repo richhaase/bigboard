@@ -2,6 +2,7 @@ import { type KeyboardEvent, useState } from "react";
 import type { BoardSnapshot } from "../../shared";
 import {
   axisLabel,
+  columnName,
   compact,
   count,
   INTERVAL_TEXT,
@@ -26,6 +27,7 @@ export function ActivityChart({
   onSelect: (start: string | null) => void;
 }) {
   const [hover, setHover] = useState<number | null>(null);
+  const [focused, setFocused] = useState<number | null>(null);
   const timezone = board.scope.timezone;
   const interval = board.interval;
   const label = (value: string) => intervalLabel(value, interval, timezone);
@@ -47,6 +49,14 @@ export function ActivityChart({
   );
   const short = metric === "lines" ? compact : count;
   const hovered = hover === null ? undefined : board.buckets[hover];
+  const leave = (index: number) => setHover(current => (current === index ? null : current));
+  const selectedIndex = board.buckets.findIndex(bucket => bucket.start === selected);
+  const tabStop =
+    focused !== null && focused < columns
+      ? focused
+      : selectedIndex >= 0
+        ? selectedIndex
+        : columns - 1;
   const move = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
     const target =
       event.key === "ArrowRight"
@@ -102,11 +112,7 @@ export function ActivityChart({
           </div>
         )}
       </div>
-      <div
-        className={`chart-frame${comparing ? " comparing" : ""}`}
-        onPointerLeave={() => setHover(null)}
-        onMouseLeave={() => setHover(null)}
-      >
+      <div className={`chart-frame${comparing ? " comparing" : ""}`}>
         <div className="chart-scale" aria-hidden="true">
           <span>{short.format(chartMax)}</span>
           <span>{short.format(Math.round(chartMax / 2))}</span>
@@ -127,14 +133,20 @@ export function ActivityChart({
                   className={`day-column${isSelected ? " selected" : ""}`}
                   key={bucket.start}
                   data-bucket-start={bucket.start}
-                  aria-label={`${label(bucket.start)}: ${bucket.commits} commits${bucket.previousCommits !== null ? `, ${bucket.previousCommits} in previous period (${label(bucket.previousStart ?? bucket.start)}), ${signed(bucket.commits - bucket.previousCommits)}` : ""}`}
+                  aria-label={columnName(bucket, metric, label)}
                   aria-pressed={isSelected}
+                  tabIndex={index === tabStop ? 0 : -1}
                   onClick={() => onSelect(isSelected ? null : bucket.start)}
                   onKeyDown={event => move(event, index)}
                   onPointerEnter={() => setHover(index)}
                   onMouseEnter={() => setHover(index)}
-                  onFocus={() => setHover(index)}
-                  onBlur={() => setHover(current => (current === index ? null : current))}
+                  onFocus={() => {
+                    setHover(index);
+                    setFocused(index);
+                  }}
+                  onPointerLeave={() => leave(index)}
+                  onMouseLeave={() => leave(index)}
+                  onBlur={() => leave(index)}
                 >
                   <span className="column-count">
                     {columns <= 14 || value === chartMax || isSelected ? short.format(value) : " "}

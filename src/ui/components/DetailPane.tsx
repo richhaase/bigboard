@@ -80,11 +80,11 @@ export function DetailPane(props: ViewProps) {
               : "No commits are available. Source coverage is incomplete."}
         </p>
       ) : (
-        <div className="evidence-list" tabIndex={0} aria-label="Commit records">
+        <section className="evidence-list" tabIndex={0} aria-label="Commit records">
           {state.records.map(record => (
             <CommitRow key={record.id} record={record} timezone={timezone} />
           ))}
-        </div>
+        </section>
       )}
       {state.nextCursor && (
         <div className="load-more">

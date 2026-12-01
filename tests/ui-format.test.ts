@@ -4,6 +4,7 @@ import type { ActivityBucket, BoardHighlight } from "../src/shared";
 import {
   age,
   axisLabel,
+  columnName,
   dateLabel,
   githubLink,
   highlightText,
@@ -139,4 +140,44 @@ test("a bar measures commits or lines, and the earlier period only when it is kn
   assert.deepEqual([priorMeasure(bucket, "commits"), priorMeasure(bucket, "lines")], [5, 8]);
   assert.equal(priorMeasure({ ...bucket, previousAdditions: null }, "lines"), null);
   assert.equal(priorMeasure({ ...bucket, previousCommits: null }, "commits"), null);
+});
+
+test("a chart column is named by what it shows, in commits or in lines", () => {
+  const label = (value: string) => dateLabel(value, "UTC");
+  const bucket: ActivityBucket = {
+    start: "2026-11-16T00:00:00.000Z",
+    end: "2026-11-17T00:00:00.000Z",
+    previousStart: null,
+    commits: 1,
+    additions: 1240,
+    deletions: 30,
+    unknownLineCommits: 0,
+    previousCommits: null,
+    previousAdditions: null,
+    previousDeletions: null,
+    recordIds: [],
+    recordIdsTruncated: false,
+  };
+  assert.equal(columnName(bucket, "commits", label), "Nov 16: 1 commit");
+  assert.equal(
+    columnName(bucket, "lines", label),
+    "Nov 16: 1,240 lines added, 30 removed, 1 commit",
+  );
+  const compared = {
+    ...bucket,
+    commits: 3,
+    unknownLineCommits: 1,
+    previousStart: "2026-11-09T00:00:00.000Z",
+    previousCommits: 1,
+    previousAdditions: 200,
+    previousDeletions: 70,
+  };
+  assert.equal(
+    columnName(compared, "commits", label),
+    "Nov 16: 3 commits, 1 commit in previous period (Nov 9), +2",
+  );
+  assert.equal(
+    columnName(compared, "lines", label),
+    "Nov 16: 1,240 lines added, 30 removed, a lower bound, 3 commits, 270 lines changed in previous period (Nov 9), +1,000",
+  );
 });

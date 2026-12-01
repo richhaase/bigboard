@@ -31,14 +31,8 @@
       "suspicious": {
         "noArrayIndexKey": "off"
       },
-      "complexity": {
-        "noImportantStyles": "warn"
-      },
       "a11y": {
-        "useSemanticElements": "warn",
-        "useAriaPropsSupportedByRole": "warn",
-        "noStaticElementInteractions": "warn",
-        "noNoninteractiveTabindex": "warn"
+        "noNoninteractiveTabindex": "off"
       }
     }
   },

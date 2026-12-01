@@ -14,7 +14,7 @@ export function ActivitySummary(props: ViewProps) {
   const { controller, board } = props;
   const { historyComplete, repositoryTotals } = props.view;
   return (
-    <div className="activity-summary" aria-label="Activity totals">
+    <section className="activity-summary" aria-label="Activity totals">
       <div className="stat-tile">
         <p className="stat-label">Commits</p>
         <p className="primary-total">
@@ -92,7 +92,7 @@ export function ActivitySummary(props: ViewProps) {
           scope
         </p>
       </div>
-    </div>
+    </section>
   );
 }
 

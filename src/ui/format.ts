@@ -118,6 +118,22 @@ export function staleFetch(value: string | null | undefined): boolean {
   return value ? Date.now() - Date.parse(value) > STALE_FETCH_DAYS * DAY : false;
 }
 
+export function columnName(
+  bucket: ActivityBucket,
+  metric: Metric,
+  label: (value: string) => string,
+): string {
+  const commits = `${count.format(bucket.commits)} ${bucket.commits === 1 ? "commit" : "commits"}`;
+  const current =
+    metric === "lines"
+      ? `${count.format(bucket.additions)} lines added, ${count.format(bucket.deletions)} removed${bucket.unknownLineCommits ? ", a lower bound" : ""}, ${commits}`
+      : commits;
+  const before = priorMeasure(bucket, metric);
+  if (before === null) return `${label(bucket.start)}: ${current}`;
+  const unit = metric === "lines" ? "lines changed" : before === 1 ? "commit" : "commits";
+  return `${label(bucket.start)}: ${current}, ${count.format(before)} ${unit} in previous period (${label(bucket.previousStart ?? bucket.start)}), ${signed(measure(bucket, metric) - before)}`;
+}
+
 export function measure(bucket: ActivityBucket, metric: Metric): number {
   return metric === "commits" ? bucket.commits : bucket.additions + bucket.deletions;
 }
