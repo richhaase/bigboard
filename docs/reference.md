@@ -51,7 +51,8 @@ alias bigboard='node /absolute/path/to/bigboard/bundle/server.cjs'
 What the registration records depends on how BigBoard was installed:
 
 - **Homebrew:** the `bigboard` command at a path that stays the same across
-  upgrades, so the registration survives them.
+  upgrades, so the registration survives them. Run `install` again only when
+  a release changes the skills; `bigboard doctor` reports that.
 - **A checkout:** the absolute path of the Node binary that ran `install` and
   of the checkout's `bundle/server.cjs`. Keep the checkout in place, and run
   `install` again after updating it, moving it, or changing Node versions.
@@ -307,6 +308,9 @@ Run `bigboard doctor` first.
 
 - **`not registered; run bigboard install`:** run `install`, then start a
   fresh chat.
+- **`differ from this version; run bigboard install`:** the installed
+  skills are not the ones this version ships, usually after an upgrade that
+  changed them. Run `install`, then start a fresh chat.
 - **`registered to another copy of BigBoard`:** the harness runs a different
   copy from the one you ran `doctor` with: for example the Homebrew install
   while you are in a checkout, or a checkout that moved. Nothing is broken.

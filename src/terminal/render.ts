@@ -560,13 +560,20 @@ function storeLine(screen: Screen, store: DoctorReport["store"]): string {
   return `  ${paint(screen, "✓", "green")} Store   ${schema}  ${path}`;
 }
 
+function skillsLine(screen: Screen, skills: DoctorReport["skills"]): string {
+  if (!skills.installed.length)
+    return `  ${paint(screen, "·", "dim")} Skills  none installed; run \`bigboard install\``;
+  if (skills.outdated.length)
+    return `  ${paint(screen, "!", "yellow")} Skills  ${paint(screen, `${skills.outdated.join(", ")} ${skills.outdated.length === 1 ? "differs" : "differ"} from this version; run \`bigboard install\``, "yellow")}`;
+  return `  ${paint(screen, "✓", "green")} Skills  ${skills.installed.join(", ")}`;
+}
+
 export function renderDoctor(report: DoctorReport, screen: Screen): string {
-  const installed = report.skills.installed.length;
   return [
     `${paint(screen, "BigBoard", "bold", "cyan")} ${paint(screen, report.version, "bold")}`,
     "",
     storeLine(screen, report.store),
-    `  ${installed ? paint(screen, "✓", "green") : paint(screen, "·", "dim")} Skills  ${installed ? report.skills.installed.join(", ") : "none installed; run `bigboard install`"}`,
+    skillsLine(screen, report.skills),
     ...report.skills.links.map(link => linkLine(screen, link)),
     "",
     heading(screen, "MCP server", report.command.map(homeRelative).join(" ")),

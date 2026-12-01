@@ -150,6 +150,7 @@ test("install links the skills and registers an absolute command, and running it
   const after = JSON.parse((await run(["doctor", "--json"])).stdout);
   assert.deepEqual([after.store.exists, after.store.schemaVersion], [true, SCHEMA_VERSION]);
   assert.deepEqual(after.skills.installed, SKILLS);
+  assert.deepEqual(after.skills.outdated, []);
   assert.ok(after.skills.links.every((link: { state: string }) => link.state === "linked"));
   assert.deepEqual(
     after.servers.map((server: { state: string }) => server.state),
@@ -158,6 +159,20 @@ test("install links the skills and registers an absolute command, and running it
   const report = (await run(["doctor"])).stdout;
   assert.match(report, new RegExp(`✓ Store {3}schema ${SCHEMA_VERSION} {2}`));
   assert.match(report, /✓ claude {2}registered\n {2}✓ codex {3}registered/);
+
+  const installedSkill = join(data, "bigboard-explore", "SKILL.md");
+  await writeFile(
+    installedSkill,
+    `${await readFile(installedSkill, "utf8")}\nfrom an earlier version\n`,
+  );
+  const stale = JSON.parse((await run(["doctor", "--json"])).stdout);
+  assert.deepEqual(stale.skills.outdated, ["bigboard-explore"]);
+  assert.match(
+    (await run(["doctor"])).stdout,
+    /! Skills {2}bigboard-explore differs from this version; run `bigboard install`/,
+  );
+  assert.equal((await run(["install"])).code, 0);
+  assert.deepEqual(JSON.parse((await run(["doctor", "--json"])).stdout).skills.outdated, []);
 });
 
 test("install replaces a registration for another path, skips a missing harness, and leaves a foreign skill folder alone", async t => {
