@@ -150,8 +150,8 @@ export class SourceSettings {
     this.database.transaction("IMMEDIATE", () => {
       const collection = this.database.collectionOrNull();
       const kept =
-        collection && collection.configRevision === current.revision
-          ? { ...collection, configRevision: next.revision }
+        collection && collection.configurationRevision === current.revision
+          ? { ...collection, configurationRevision: next.revision }
           : null;
       this.database.replaceConfiguration(current, next, kept);
     });

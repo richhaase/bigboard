@@ -50,7 +50,7 @@ export function emptyCollection(
 ): GitCollectionResult {
   return {
     repository,
-    revision: null,
+    head: null,
     ref: trackingRef(repository),
     shallow: false,
     partial: false,
@@ -535,11 +535,11 @@ async function trackingRevision(
 export async function probeRepository(
   repository: ConfiguredRepository,
   signal?: AbortSignal,
-): Promise<{ revision: string | null; fetchedAt: string | null }> {
+): Promise<{ head: string | null; fetchedAt: string | null }> {
   try {
     const common = await gitDirectory(repository.path, signal);
     return {
-      revision: await trackingRevision(
+      head: await trackingRevision(
         [`--git-dir=${common}`, "-c", "core.bare=true"],
         trackingRef(repository),
         signal,
@@ -547,7 +547,7 @@ export async function probeRepository(
       fetchedAt: await fetchTime(common),
     };
   } catch {
-    return { revision: null, fetchedAt: null };
+    return { head: null, fetchedAt: null };
   }
 }
 
@@ -749,7 +749,7 @@ export async function collectGitHistory(
       throw new Error(
         "The clone's remote-tracking default branch has not been fetched. Fetch the clone, then refresh.",
       );
-    result.revision = revision;
+    result.head = revision;
     Object.assign(result, await cloneShape(git, signal));
     const mailmap = result.partial ? [] : ["-c", `mailmap.blob=${revision}:.mailmap`];
     const header = await runGit(

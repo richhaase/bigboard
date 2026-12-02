@@ -37,14 +37,14 @@ async function database(t: TestContext): Promise<StoreDatabase> {
 function collectionText(records: unknown[]): string {
   return JSON.stringify({
     id: "collection",
-    configRevision: 1,
-    generatedAt: NOW.toISOString(),
+    configurationRevision: 1,
+    collectedAt: NOW.toISOString(),
     since: "2026-06-01T00:00:00.000Z",
     until: NOW.toISOString(),
     git: [
       {
         repository: REPOSITORIES[0],
-        revision: "a".repeat(40),
+        head: "a".repeat(40),
         ref: "refs/remotes/origin/main",
         shallow: false,
         partial: false,
@@ -71,7 +71,7 @@ test("stored JSON that does not match its schema raises a named, recoverable err
   );
 });
 
-test("progress rows are transient: unreadable or legacy rows read as no progress", () => {
+test("progress rows are transient: unreadable rows read as no progress", () => {
   const progress: RefreshProgress = {
     id: "run",
     status: "running",
@@ -83,7 +83,6 @@ test("progress rows are transient: unreadable or legacy rows read as no progress
   };
   assert.deepEqual(readProgress(JSON.stringify(progress)), progress);
   assert.equal(readProgress("not json"), null);
-  assert.equal(readProgress(JSON.stringify({ ...progress, github: {} })), null);
 });
 
 test("saved boards detect stale writers and drop filters for removed repositories", async t => {

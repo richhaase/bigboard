@@ -59,8 +59,8 @@ function unreadable(repository: ConfiguredRepository): GitCollectionResult {
 
 function reusable(collected: GitCollectionResult, probe: Probe): boolean {
   return (
-    probe.revision !== null &&
-    probe.revision === collected.revision &&
+    probe.head !== null &&
+    probe.head === collected.head &&
     (collected.complete || collected.shallow || collected.partial)
   );
 }
@@ -180,8 +180,8 @@ export class Refresher {
       bounded.throwIfAborted();
       const collection: CollectedWorkspace = {
         id: randomUUID(),
-        configRevision: configuration.revision,
-        generatedAt: this.deps.now().toISOString(),
+        configurationRevision: configuration.revision,
+        collectedAt: this.deps.now().toISOString(),
         since,
         until,
         git: git.sort((a, b) => a.repository.id.localeCompare(b.repository.id)),
@@ -230,7 +230,7 @@ export class Refresher {
     const probes = check?.probes;
     const prior = check ? this.database.workspace().collection : null;
     const priorResult = (id: string) =>
-      prior?.configRevision === configuration.revision
+      prior?.configurationRevision === configuration.revision
         ? prior.git.find(value => value.repository.id === id)
         : undefined;
     const marked = ({ fetchFailed: _, ...result }: GitCollectionResult): GitCollectionResult => {
@@ -266,7 +266,7 @@ export class Refresher {
       try {
         const result = await this.deps.collectGitHistory(repo, { ...window, signal: bounded });
         return marked(
-          result.revision === null && probe ? { ...result, fetchedAt: probe.fetchedAt } : result,
+          result.head === null && probe ? { ...result, fetchedAt: probe.fetchedAt } : result,
         );
       } catch {
         return marked(unreadable(repo));
@@ -332,7 +332,7 @@ export class Refresher {
       : "Collection completed with coverage gaps; inspect the board's repository coverage.";
     return {
       collectionId: collection.id,
-      collectedAt: collection.generatedAt,
+      collectedAt: collection.collectedAt,
       configurationRevision: configuration.revision,
       repositoryCount: configuration.repositories.length,
       complete,

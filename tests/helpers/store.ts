@@ -45,7 +45,7 @@ export async function collectedStore(
     timezone: () => "UTC",
     autoRefresh: () => false,
     fetchRepository: async () => true,
-    probeRepository: async () => ({ revision: "a".repeat(40), fetchedAt: null }),
+    probeRepository: async () => ({ head: "a".repeat(40), fetchedAt: null }),
     describeRepository: async path => {
       const found = REPOSITORIES.find(repo => repo.path === path);
       if (!found) throw new Error(`No fixture clone at ${path}`);
@@ -53,7 +53,7 @@ export async function collectedStore(
     },
     collectGitHistory: async repository => ({
       repository,
-      revision: "a".repeat(40),
+      head: "a".repeat(40),
       ref: "refs/remotes/origin/main",
       shallow: false,
       partial: false,

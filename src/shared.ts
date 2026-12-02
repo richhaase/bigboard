@@ -62,7 +62,7 @@ export interface ActivityRecord {
 
 export interface GitCollectionResult {
   repository: ConfiguredRepository;
-  revision: string | null;
+  head: string | null;
   ref: string;
   shallow: boolean;
   partial: boolean;
@@ -90,8 +90,8 @@ export function commitUrl(repository: string, sha: string): string {
 
 export interface CollectedWorkspace {
   id: string;
-  configRevision: number;
-  generatedAt: string;
+  configurationRevision: number;
+  collectedAt: string;
   since: string;
   until: string;
   git: GitCollectionResult[];
@@ -136,7 +136,7 @@ export type BoardHighlight = { commits: number; previousCommits: number | null }
 
 export interface RepositoryCoverage {
   repository: string;
-  revision: string | null;
+  head: string | null;
   ref: string;
   shallow: boolean;
   partial: boolean;

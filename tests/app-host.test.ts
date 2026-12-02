@@ -207,7 +207,7 @@ class Workspace {
         repositories: this.configured
           ? ["sample/api", "sample/web"].map(repository => ({
               repository,
-              revision: "a".repeat(40),
+              head: "a".repeat(40),
               ref: "refs/remotes/origin/main",
               shallow: false,
               partial: true,

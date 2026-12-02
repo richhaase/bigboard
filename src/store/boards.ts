@@ -49,27 +49,11 @@ export class Boards {
     const stored = readBoard(row.state);
     if (stored.boardId !== boardId || stored.revision !== row.revision)
       throw new BoardError("board_unreadable", UNREADABLE);
-    if (stored.version === 1) return this.upgrade(boardId, stored.revision, stored.query);
     try {
-      return { ...stored, version: 2, query: validateQuery(stored.query) };
+      return { ...stored, query: validateQuery(stored.query) };
     } catch {
       throw new BoardError("board_unreadable", UNREADABLE);
     }
-  }
-
-  private upgrade(boardId: string, revision: number, query: Record<string, unknown>): SavedBoard {
-    const next: StoredBoard = {
-      version: 2,
-      boardId,
-      revision: revision + 1,
-      updatedAt: this.deps.now().toISOString(),
-      query: { ...query, repository: "all" },
-    };
-    this.database
-      .connection()
-      .prepare("UPDATE boards SET revision=?,state=? WHERE id=? AND revision=?")
-      .run(next.revision, JSON.stringify(next), boardId, revision);
-    return this.load(boardId);
   }
 
   save(saved: SavedBoard, query: BoardQuery): SavedBoard {

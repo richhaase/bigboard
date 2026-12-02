@@ -86,7 +86,7 @@ test("history uses the remote default revision and author dates without changing
   const status = await repo.git(["status", "--porcelain=v1"]);
   const config = await readFile(join(repo.directory, ".git", "config"), "utf8");
   const result = await collectGitHistory(await describeRepository(repo.directory), range);
-  assert.equal(result.revision, revision);
+  assert.equal(result.head, revision);
   assert.equal(result.ref, "refs/remotes/origin/main");
   assert.equal(result.complete, true);
   assert.equal(result.linesComplete, true);
@@ -206,9 +206,9 @@ test("a clone whose tracking branch was never fetched reports no revision", asyn
   const source = await describeRepository(repo.directory);
   await repo.git(["update-ref", "-d", `refs/remotes/origin/${source.defaultBranch}`]);
   const result = await collectGitHistory(source, range);
-  assert.equal(result.revision, null, "an unfetched clone must not report an empty revision");
+  assert.equal(result.head, null, "an unfetched clone must not report an empty revision");
   assert.match(result.error ?? "", /has not been fetched/);
-  assert.deepEqual(await probeRepository(source), { revision: null, fetchedAt: null });
+  assert.deepEqual(await probeRepository(source), { head: null, fetchedAt: null });
 });
 
 test("shallow history remains explicitly incomplete", async t => {
@@ -401,11 +401,11 @@ test("fetching updates only the default branch's tracking ref and leaves the res
   await writeFile(join(upstream.directory, "content.txt"), "one\ntwo\n");
   const second = await upstream.commit("Second upstream commit");
   const config = await readFile(join(repo.directory, ".git", "config"), "utf8");
-  assert.deepEqual(await probeRepository(source), { revision: first, fetchedAt: null });
+  assert.deepEqual(await probeRepository(source), { head: first, fetchedAt: null });
 
   assert.equal(await fetchRepository(source), true);
   const probe = await probeRepository(source);
-  assert.equal(probe.revision, second);
+  assert.equal(probe.head, second);
   assert.ok(
     Math.abs(Date.parse(probe.fetchedAt!) - Date.now()) < 60_000,
     `fetch time ${probe.fetchedAt}`,
@@ -420,7 +420,7 @@ test("fetching updates only the default branch's tracking ref and leaves the res
 
   await upstream.git(["reset", "--quiet", "--hard", first]);
   assert.equal(await fetchRepository(source), true);
-  assert.equal((await probeRepository(source)).revision, first);
+  assert.equal((await probeRepository(source)).head, first);
   assert.equal(await fetchRepository({ ...source, id: "sample/elsewhere" }), false);
   assert.equal(await fetchRepository({ ...source, defaultBranch: "side" }), false);
 });
@@ -455,7 +455,7 @@ test("a clone's own configuration and hooks cannot run commands or redirect the 
   await repo.git(["config", "include.path", "extra"]);
   assert.equal(await fetchRepository(source), false, "included core.sshCommand");
   await repo.git(["config", "--unset", "include.path"]);
-  assert.equal((await probeRepository(source)).revision, first);
+  assert.equal((await probeRepository(source)).head, first);
   assert.equal(await ran(join(home, "transport.calls")), false);
 
   await repo.git(["remote", "set-url", "origin", "http://github.com/sample/source.git"]);
@@ -476,7 +476,7 @@ test("a clone's own configuration and hooks cannot run commands or redirect the 
   assert.equal((await describeRepository(repo.directory)).path, source.path);
   assert.equal(await fetchRepository(source), true);
   delete process.env.GIT_DIR;
-  assert.equal((await probeRepository(source)).revision, second);
+  assert.equal((await probeRepository(source)).head, second);
   assert.equal(await ran(join(home, "transport.calls")), true);
   assert.equal(await ran(marker), false);
 });

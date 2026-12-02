@@ -30,7 +30,7 @@ export class Freshness {
     if (!this.deps.autoRefresh()) return false;
     const { configuration, collection, refresh } = this.database.workspace();
     if (!configuration.repositories.length) return false;
-    if (!collection || collection.configRevision !== configuration.revision) {
+    if (!collection || collection.configurationRevision !== configuration.revision) {
       this.refreshIfStale();
       return false;
     }
@@ -69,8 +69,8 @@ export class Freshness {
     if (this.failedRecently(refresh)) return false;
     if (
       collection &&
-      collection.configRevision === configuration.revision &&
-      this.deps.now().getTime() - Date.parse(collection.generatedAt) < AUTO_REFRESH_HOURS * HOUR
+      collection.configurationRevision === configuration.revision &&
+      this.deps.now().getTime() - Date.parse(collection.collectedAt) < AUTO_REFRESH_HOURS * HOUR
     )
       return false;
     void this.refresher.refresh().catch(() => {});
@@ -142,7 +142,7 @@ export class Freshness {
       return (
         !collected ||
         !found ||
-        (collected.revision !== null && collected.revision !== found.revision) ||
+        (collected.head !== null && collected.head !== found.head) ||
         (collected.fetchedAt ?? null) !== found.fetchedAt ||
         (fetchAttempted.has(repo.id) && fetchFailed.has(repo.id) !== Boolean(collected.fetchFailed))
       );

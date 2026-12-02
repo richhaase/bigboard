@@ -314,7 +314,7 @@ test("local Git refresh feeds both views and invalidates stale selections", asyn
   const page = embedded.contents[0];
   assert.ok("text" in page);
   const data = panelDataFromHtml(page.text);
-  assert.equal(data?.collection?.generatedAt, collected.collectedAt);
+  assert.equal(data?.collection?.collectedAt, collected.collectedAt);
   assert.equal(data?.generation, Number(collected.snapshotId.split(":").at(-1)));
   const people = value<PeopleResult>(
     await client.callTool({

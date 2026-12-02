@@ -111,7 +111,7 @@ export function SourceStatus({ board, timezone }: { board: BoardSnapshot; timezo
                 {source.linesComplete ? "Line counts available" : "Line counts incomplete"}
               </p>
               <p className="repository-name">
-                {source.ref} · {source.revision?.slice(0, 12) ?? "revision unavailable"}
+                {source.ref} · {source.head?.slice(0, 12) ?? "revision unavailable"}
                 {source.shallow ? " · shallow clone" : ""}
                 {source.partial ? " · partial clone" : ""}
               </p>

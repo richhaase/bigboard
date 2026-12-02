@@ -34,7 +34,7 @@ const record = z.object({
 
 const collected = z.object({
   repository,
-  revision: z.string().nullable(),
+  head: z.string().nullable(),
   ref: z.string(),
   shallow: z.boolean(),
   partial: z.boolean(),
@@ -48,8 +48,8 @@ const collected = z.object({
 
 const collection = z.object({
   id: z.string(),
-  configRevision: z.number().int().nonnegative(),
-  generatedAt: z.string(),
+  configurationRevision: z.number().int().nonnegative(),
+  collectedAt: z.string(),
   since: z.string(),
   until: z.string(),
   git: z.array(collected),
@@ -69,7 +69,7 @@ const progress = z.object({
 });
 
 const savedBoard = z.object({
-  version: z.union([z.literal(1), z.literal(2)]),
+  version: z.literal(2),
   boardId: z.string(),
   revision: z.number().int().positive(),
   updatedAt: z.string().refine(value => Number.isFinite(Date.parse(value))),
@@ -113,7 +113,6 @@ export function readCollection(text: unknown): CollectedWorkspace {
 export function readProgress(text: unknown): RefreshProgress | null {
   try {
     const value: unknown = JSON.parse(String(text));
-    if (value && typeof value === "object" && "github" in value) return null;
     return progress.parse(value);
   } catch {
     return null;
