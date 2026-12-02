@@ -33,7 +33,7 @@ when behaviour changes.
 - `bigboard mcp` is the MCP server. The terminal commands print the matching
   tool's structured result with `--json`. Their readable output comes from
   `src/terminal`, written for people: aligned tables, bars, and colour only
-  on a terminal that wants it. `src/agent-text.ts` is the plain text that tools
+  on a terminal that wants it. `src/mcp/agent-text.ts` is the plain text that tools
   return to an agent. Keep the two apart, and keep every terminal renderer
   identical with colour off apart from the escape codes. In the terminal only `refresh`
   changes collected data; source and board settings stay with the MCP tools.
@@ -66,15 +66,21 @@ when behaviour changes.
 
 ## Layout
 
-- `src/main.ts` dispatches commands; `src/cli.ts` runs the terminal ones and
-  `src/mcp.ts` with `src/server.ts` the MCP server.
+- `src/main.ts` dispatches commands. `src/terminal` holds the terminal
+  commands (`cli.ts`, with `install.ts` for install and doctor) and their
+  renderers; `src/mcp` holds the MCP server (`stdio.ts` runs `server.ts`) and
+  the agent text.
+- `src/core` holds the modules with no I/O that the server, the terminal, and
+  the panel share: types, errors, time, the calendar, projections, the panel
+  protocol and data, and branding. Nothing in `src/core` imports from another
+  source folder.
 - `src/board-store.ts` is the one entry point to stored state. It delegates to
   `src/store` (SQLite, schema version, saved boards, and validation of stored
   JSON), `src/sources/settings.ts` (the repository selection),
   `src/refresh` (fetching, collection, progress, and the open-time freshness
   rules), and `src/sources/git.ts` (every Git command).
-- `src/projection.ts` and `src/calendar.ts` turn collected history into
-  boards and are shared with the panel in `src/ui`.
+- `src/core/projection.ts` and `src/core/calendar.ts` turn collected history
+  into boards and are shared with the panel in `src/ui`.
 - In `src/ui`, `controller.ts` owns all panel state, `view-model.ts` derives
   what the screen needs from it, `format.ts` holds pure text helpers, and
   `components/` holds one file per screen region. `BoardView.tsx` only
@@ -110,9 +116,9 @@ when behaviour changes.
   or reach the network. Do not make a test pass by returning early; use
   `t.skip` with a reason. Give boolean assertions a message that shows why.
 - Periods and intervals are calendar days in the machine's time zone, computed
-  in `src/calendar.ts`; the zone travels with the workspace so the server and
+  in `src/core/calendar.ts`; the zone travels with the workspace so the server and
   the panel agree. Tests run with `TZ=UTC` and name another zone explicitly.
-- Keep board calculations in `src/projection.ts`, shared by the server and the
+- Keep board calculations in `src/core/projection.ts`, shared by the server and the
   panel's embedded-history fallback, so both produce the same results. Never
   embed clone paths or file lists in the panel page. Anything computed from
   file paths, such as most-changed areas, therefore comes from a server tool

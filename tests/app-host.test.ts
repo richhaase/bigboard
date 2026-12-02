@@ -14,8 +14,8 @@ import type {
   PersonSummary,
   RefreshProgress,
   SelectionContext,
-} from "../src/shared.js";
-import { DAY } from "../src/time";
+} from "../src/core/shared.js";
+import { DAY } from "../src/core/time";
 import { BoardController } from "../src/ui/controller.js";
 import { flushTasks, waitFor } from "./helpers/wait";
 

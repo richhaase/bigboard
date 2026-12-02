@@ -12,8 +12,8 @@ import {
   getDefaultEnvironment,
   StdioClientTransport,
 } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { panelDataFromHtml } from "../src/panel-data";
-import { BOARD_RESOURCE_URI } from "../src/panel-protocol";
+import { panelDataFromHtml } from "../src/core/panel-data";
+import { BOARD_RESOURCE_URI } from "../src/core/panel-protocol";
 import {
   type ActivityDigest,
   APP_VERSION,
@@ -23,7 +23,7 @@ import {
   type EvidenceResult,
   type PeopleResult,
   type SourceConfiguration,
-} from "../src/shared";
+} from "../src/core/shared";
 
 const GIT_ISOLATION = {
   GIT_CONFIG_GLOBAL: "/dev/null",

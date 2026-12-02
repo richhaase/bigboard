@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { boardText, digestText } from "../src/agent-text";
 import type {
   ActivityDigest,
   BoardSnapshot,
   PersonSummary,
   RepositoryCoverage,
-} from "../src/shared";
+} from "../src/core/shared";
+import { boardText, digestText } from "../src/mcp/agent-text";
 
 const scope = {
   since: "2026-11-11T07:00:00.000Z",

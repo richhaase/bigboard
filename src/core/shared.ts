@@ -1,4 +1,4 @@
-import { version } from "../package.json";
+import { version } from "../../package.json";
 import { BoardError } from "./errors";
 
 export const APP_VERSION = version;

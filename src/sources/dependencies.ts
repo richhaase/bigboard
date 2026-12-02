@@ -1,5 +1,5 @@
-import { machineTimezone } from "../calendar";
-import type { Clock } from "../time";
+import { machineTimezone } from "../core/calendar";
+import type { Clock } from "../core/time";
 import {
   collectGitHistory,
   describeRepository,

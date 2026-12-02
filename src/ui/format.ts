@@ -1,12 +1,12 @@
-import { dateLabel } from "../calendar";
+import { dateLabel } from "../core/calendar";
 import {
   type ActivityBucket,
   type BoardHighlight,
   type BoardMetric,
   type BucketInterval,
   STALE_FETCH_DAYS,
-} from "../shared";
-import { DAY } from "../time";
+} from "../core/shared";
+import { DAY } from "../core/time";
 
 export const count = new Intl.NumberFormat("en-US");
 export function plural(value: number, noun: string, many = `${noun}s`): string {

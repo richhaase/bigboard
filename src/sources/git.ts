@@ -4,16 +4,16 @@ import { readdir, readFile, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { z } from "zod";
-import { BoardError } from "../errors";
+import { BoardError } from "../core/errors";
 import type {
   ActivityRecord,
   ConfiguredRepository,
   FileChange,
   GitCollectionResult,
-} from "../shared";
-import { commitUrl, MAX_EVIDENCE_FILES, trackingRef } from "../shared";
+} from "../core/shared";
+import { commitUrl, MAX_EVIDENCE_FILES, trackingRef } from "../core/shared";
+import { SECOND } from "../core/time";
 import { absoluteEnvironmentPath, xdgDirectory } from "../store/paths";
-import { SECOND } from "../time";
 import { mapLimited } from "./pool";
 
 const MEGABYTE = 1024 * 1024;

@@ -3,9 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
 import { BoardStore } from "../../src/board-store";
-import { type ActivityRecord, type ConfiguredRepository, commitUrl } from "../../src/shared";
+import { type ActivityRecord, type ConfiguredRepository, commitUrl } from "../../src/core/shared";
+import { DAY } from "../../src/core/time";
 import type { Dependencies } from "../../src/sources/dependencies";
-import { DAY } from "../../src/time";
 
 export const NOW = new Date("2026-11-17T12:00:00.000Z");
 

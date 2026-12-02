@@ -1,8 +1,12 @@
-import { BoardError } from "../errors";
-import type { ConfiguredRepository, DiscoveredRepository, SourceConfiguration } from "../shared";
+import { BoardError } from "../core/errors";
+import type {
+  ConfiguredRepository,
+  DiscoveredRepository,
+  SourceConfiguration,
+} from "../core/shared";
+import { SECOND } from "../core/time";
 import type { Boards } from "../store/boards";
 import { type StoreDatabase, settingsChanged } from "../store/database";
-import { SECOND } from "../time";
 import type { Dependencies } from "./dependencies";
 import { DESCRIBE_AT_ONCE, uniqueById } from "./git";
 import { mapLimited } from "./pool";

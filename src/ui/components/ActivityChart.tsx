@@ -1,5 +1,5 @@
 import { type KeyboardEvent, useState } from "react";
-import type { BoardMetric, BoardSnapshot } from "../../shared";
+import type { BoardMetric, BoardSnapshot } from "../../core/shared";
 import {
   axisLabel,
   columnName,

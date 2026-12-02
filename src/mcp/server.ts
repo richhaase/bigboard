@@ -11,18 +11,16 @@ import type {
   ServerRequest,
 } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import { boardText, digestText, evidenceText, peopleText } from "./agent-text";
-import type { BoardStore } from "./board-store";
-import { BIGBOARD_ICON_DATA_URL } from "./branding";
-import { errorResult } from "./errors";
-import { embedPanelData } from "./panel-data";
+import type { BoardStore } from "../board-store";
+import { BIGBOARD_ICON_DATA_URL } from "../core/branding";
+import { errorResult } from "../core/errors";
+import { embedPanelData } from "../core/panel-data";
 import {
   BOARD_RESOURCE_URI,
   toEvidenceSelection,
   toPeoplePage,
   toQueryPatch,
-} from "./panel-protocol";
-import { progressSentence } from "./refresh/progress";
+} from "../core/panel-protocol";
 import {
   APP_VERSION,
   AUTO_REFRESH_HOURS,
@@ -32,8 +30,10 @@ import {
   PERIOD_DAYS,
   RETRY_AFTER_FAILURE_MINUTES,
   type RefreshProgress,
-} from "./shared";
-import { MAX_DISCOVERY_ROOTS } from "./sources/git";
+} from "../core/shared";
+import { progressSentence } from "../refresh/progress";
+import { MAX_DISCOVERY_ROOTS } from "../sources/git";
+import { boardText, digestText, evidenceText, peopleText } from "./agent-text";
 
 const boardId = z.string().uuid();
 const ICONS = [{ src: BIGBOARD_ICON_DATA_URL, mimeType: "image/png", sizes: ["256x256"] }];

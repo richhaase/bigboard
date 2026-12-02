@@ -3,7 +3,6 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { RefreshResult } from "../src/board-store";
-import type { DoctorReport, InstallReport } from "../src/install";
 import type {
   ActivityDigest,
   BoardSnapshot,
@@ -11,7 +10,9 @@ import type {
   PersonSummary,
   RepositoryCoverage,
   SourceConfiguration,
-} from "../src/shared";
+} from "../src/core/shared";
+import { ago } from "../src/core/time";
+import type { DoctorReport, InstallReport } from "../src/terminal/install";
 import {
   renderDoctor,
   renderError,
@@ -35,7 +36,6 @@ import {
   truncate,
   visibleLength,
 } from "../src/terminal/style";
-import { ago } from "../src/time";
 
 const NOW = Date.parse("2026-11-17T12:05:00.000Z");
 const plain: Screen = { color: false, width: 80, now: NOW };

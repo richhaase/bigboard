@@ -1,4 +1,4 @@
-import type { ConfiguredRepository, SourceConfiguration } from "../shared";
+import type { ConfiguredRepository, SourceConfiguration } from "../core/shared";
 import type { Dependencies } from "../sources/dependencies";
 import { mapLimited } from "../sources/pool";
 

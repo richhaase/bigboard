@@ -9,7 +9,7 @@ import {
   resolveTimezone,
   spanIndex,
   zoneLabel,
-} from "../src/calendar";
+} from "../src/core/calendar";
 
 const HOUR = 3_600_000;
 const hours = (edge: { start: string; end: string }) =>

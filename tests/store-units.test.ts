@@ -3,17 +3,17 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
-import { BoardError } from "../src/errors";
+import { BoardError } from "../src/core/errors";
 import {
   embedPanelData,
   PANEL_DATA_CLOSE,
   PANEL_DATA_OPEN,
   panelDataFromHtml,
   parsePanelData,
-} from "../src/panel-data";
+} from "../src/core/panel-data";
+import type { ConfiguredRepository, RefreshProgress } from "../src/core/shared";
 import { Fetcher } from "../src/refresh/fetch";
 import { ProgressReporter } from "../src/refresh/progress";
-import type { ConfiguredRepository, RefreshProgress } from "../src/shared";
 import { mapLimited } from "../src/sources/pool";
 import { Boards } from "../src/store/boards";
 import { StoreDatabase } from "../src/store/database";
