@@ -1,13 +1,22 @@
 import { BoardError } from "../errors";
 import {
-  type ProjectedBoard,
+  generationOfSnapshot,
   projectEvidence,
   projectPeople,
   projectSnapshot,
+  requireConfigured,
   snapshotIdFor,
-  validateQuery,
 } from "../projection";
-import type { BoardQuery, BoardSnapshot, PanelWorkspace, SelectionContext } from "../shared";
+import {
+  type BoardQuery,
+  type BoardSnapshot,
+  type PanelTool,
+  type PanelToolArgs,
+  type PanelWorkspace,
+  type ProjectedBoard,
+  type SelectionContext,
+  validateQuery,
+} from "../shared";
 import { type BoardBridge, boardInResult, type ToolResult } from "./controller";
 
 export interface PanelDataSource {
@@ -17,10 +26,6 @@ export interface PanelDataSource {
 
 const STALE_PANEL =
   "This panel's data is older than the board, and this app does not let the panel reload it. Ask your agent to reopen BigBoard.";
-
-function generationOf(snapshot: BoardSnapshot): number {
-  return Number(snapshot.snapshotId.split(":").at(-1));
-}
 
 function hostRefused(result: ToolResult): boolean {
   return result.isError === true && result.structuredContent === undefined;
@@ -61,22 +66,16 @@ export class LocalBoard {
         ? { unchanged: true, snapshotId: board.snapshotId, refresh: null }
         : board;
     if (name === "query_people")
-      return projectPeople(
-        board,
-        this.workspace,
-        snapshotId,
-        optional(args.cursor),
-        args.sort === "lines" ? "lines" : "commits",
-      );
+      return projectPeople(board, this.workspace, snapshotId, {
+        cursor: optional(args.cursor),
+        sort: args.sort === "lines" ? "lines" : "commits",
+      });
     if (name === "query_evidence")
-      return projectEvidence(
-        board,
-        this.workspace,
-        snapshotId,
-        optional(args.bucket_start),
-        optional(args.cursor),
-        optional(args.person_id),
-      );
+      return projectEvidence(board, this.workspace, snapshotId, {
+        bucketStart: optional(args.bucket_start),
+        cursor: optional(args.cursor),
+        personId: optional(args.person_id),
+      });
     if (name === "update_board") {
       const { days, repository, compare } = args;
       const query = validateQuery({
@@ -85,11 +84,11 @@ export class LocalBoard {
         ...(repository === undefined ? {} : { repository }),
         ...(compare === undefined ? {} : { compare }),
       });
-      if (
-        query.repository !== "all" &&
-        !this.workspace.configuration.repositories.some(repo => repo.id === query.repository)
-      )
-        throw new BoardError("repository_not_configured", "Choose a repository in this board.");
+      requireConfigured(
+        this.workspace.configuration.repositories,
+        query.repository,
+        "Choose a repository in this board.",
+      );
       this.query = query;
       return this.snapshot();
     }
@@ -105,10 +104,11 @@ export class LocalBoard {
     } catch (error) {
       const message =
         error instanceof Error ? error.message : "BigBoard could not complete that request.";
+      const code = error instanceof BoardError ? error.code : "panel_error";
       return {
         isError: true,
         content: [{ type: "text", text: message }],
-        structuredContent: { error: { message } },
+        structuredContent: { error: { code, message } },
       };
     }
   }
@@ -136,7 +136,7 @@ export class FallbackBridge implements BoardBridge {
     }, onTeardown);
   }
 
-  async callTool(name: string, args: Record<string, unknown>): Promise<ToolResult> {
+  async callTool<K extends PanelTool>(name: K, args: PanelToolArgs[K]): Promise<ToolResult> {
     if (this.local) return this.local.callTool(name, args);
     if (this.hostAnswered) return this.live.callTool(name, args);
     let failure: unknown;
@@ -169,7 +169,9 @@ export class FallbackBridge implements BoardBridge {
     const opened = this.opened;
     if (!opened) return null;
     const current = (workspace: PanelWorkspace | null) =>
-      workspace && workspace.generation >= generationOf(opened) ? workspace : null;
+      workspace && workspace.generation >= generationOfSnapshot(opened.snapshotId)
+        ? workspace
+        : null;
     const embedded = this.data.embedded();
     let workspace = current(embedded);
     if (!workspace) {

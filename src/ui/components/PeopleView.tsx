@@ -1,5 +1,6 @@
+import { dateLabel } from "../../calendar";
 import type { PersonSummary } from "../../shared";
-import { count, dateLabel } from "../format";
+import { count } from "../format";
 import type { ViewProps } from "../view-model";
 import { Delta, Sparkline } from "./parts";
 

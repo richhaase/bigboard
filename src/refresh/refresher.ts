@@ -6,6 +6,7 @@ import {
   COLLECTION_DAYS,
   type CollectedWorkspace,
   type ConfiguredRepository,
+  emptyCollection,
   type GitCollectionResult,
   type RefreshProgress,
   type SourceConfiguration,
@@ -45,27 +46,33 @@ interface RefreshRun {
 }
 
 function unreadable(repository: ConfiguredRepository): GitCollectionResult {
-  return {
+  return emptyCollection(
     repository,
-    revision: null,
-    ref: `refs/remotes/${repository.remote}/${repository.defaultBranch}`,
-    shallow: false,
-    partial: false,
-    complete: false,
-    linesComplete: false,
-    records: [],
-    error: "Git history could not be read. Check the selected clone and default remote branch.",
-  };
+    "Git history could not be read. Check the selected clone and default remote branch.",
+  );
 }
 
-function reusable(collected: GitCollectionResult | undefined, probe: Probe | undefined): boolean {
-  return Boolean(
-    collected &&
-      probe &&
-      probe.revision !== null &&
-      probe.revision === collected.revision &&
-      (collected.complete || collected.shallow || collected.partial),
+function reusable(collected: GitCollectionResult, probe: Probe): boolean {
+  return (
+    probe.revision !== null &&
+    probe.revision === collected.revision &&
+    (collected.complete || collected.shallow || collected.partial)
   );
+}
+
+function joinRun(result: Promise<RefreshResult>, signal?: AbortSignal): Promise<RefreshResult> {
+  if (!signal) return result;
+  const stopped = () =>
+    new BoardError(
+      "refresh_cancelled",
+      "Stopped waiting for the refresh already running in this process. That refresh continues.",
+    );
+  if (signal.aborted) return Promise.reject(stopped());
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(stopped());
+    signal.addEventListener("abort", abort, { once: true });
+    result.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+  });
 }
 
 export class Refresher {
@@ -81,7 +88,15 @@ export class Refresher {
     return this.run !== null;
   }
 
-  async refresh(
+  refresh(signal?: AbortSignal, onProgress?: ProgressListener): Promise<RefreshResult> {
+    return this.start(signal, onProgress);
+  }
+
+  collectChanged(probes: Probes): Promise<RefreshResult> {
+    return this.start(undefined, undefined, probes);
+  }
+
+  private async start(
     signal?: AbortSignal,
     onProgress?: ProgressListener,
     probes?: Probes,
@@ -91,7 +106,7 @@ export class Refresher {
     if (active && active.revision === revision) {
       if (onProgress) active.listeners.add(onProgress);
       try {
-        return { ...(await active.result), joined: true };
+        return { ...(await joinRun(active.result, signal)), joined: true };
       } finally {
         if (onProgress) active.listeners.delete(onProgress);
       }
@@ -208,7 +223,7 @@ export class Refresher {
     unfetched: Set<string> | null,
   ): Promise<GitCollectionResult[]> {
     const prior = probes ? this.database.workspace().collection : null;
-    const before = (id: string) =>
+    const priorResult = (id: string) =>
       prior?.configRevision === configuration.revision
         ? prior.git.find(value => value.repository.id === id)
         : undefined;
@@ -216,13 +231,14 @@ export class Refresher {
       const id = result.repository.id;
       const failed = unfetched
         ? unfetched.has(id)
-        : (probes?.get(id)?.fetchFailed ?? before(id)?.fetchFailed ?? false);
+        : (probes?.get(id)?.fetchFailed ?? priorResult(id)?.fetchFailed ?? false);
       return failed ? { ...result, fetchFailed: true } : result;
     };
     const git: GitCollectionResult[] = [];
     const queue: ConfiguredRepository[] = [];
+    let reused = 0;
     for (const repo of configuration.repositories) {
-      const collected = before(repo.id);
+      const collected = priorResult(repo.id);
       const probe = probes?.get(repo.id);
       if (collected && probe && reusable(collected, probe)) {
         git.push(
@@ -232,10 +248,10 @@ export class Refresher {
             records: collected.records.filter(record => record.timestamp >= window.since),
           }),
         );
-        reporter.progress.git.completedRepositories += 1;
+        reused += 1;
       } else queue.push(repo);
     }
-    if (reporter.progress.git.completedRepositories) reporter.publish();
+    reporter.reused(reused);
     await Promise.all(
       Array.from({ length: Math.min(COLLECTIONS_AT_ONCE, queue.length) }, async () => {
         for (let repo = queue.shift(); repo; repo = queue.shift()) {

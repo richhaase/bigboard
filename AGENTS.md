@@ -33,7 +33,7 @@ when behaviour changes.
 - `bigboard mcp` is the MCP server. The terminal commands print the matching
   tool's structured result with `--json`. Their readable output comes from
   `src/terminal`, written for people: aligned tables, bars, and colour only
-  on a terminal that wants it. `src/format.ts` is the plain text that tools
+  on a terminal that wants it. `src/agent-text.ts` is the plain text that tools
   return to an agent. Keep the two apart, and keep every terminal renderer
   identical with colour off apart from the escape codes. In the terminal only `refresh`
   changes collected data; source and board settings stay with the MCP tools.

@@ -17,20 +17,16 @@ const RETRY_AFTER_FAILURE = 10 * MINUTE;
 const PROBE_TIMEOUT = 15 * SECOND;
 const OPEN_FETCH_TIMEOUT = 20 * SECOND;
 
-function automatic(): boolean {
-  return process.env.BIGBOARD_AUTO_REFRESH !== "0";
-}
-
 export class Freshness {
   constructor(
     private readonly database: StoreDatabase,
     private readonly fetcher: Fetcher,
     private readonly refresher: Refresher,
-    private readonly deps: Pick<Dependencies, "now" | "probeRepository">,
+    private readonly deps: Pick<Dependencies, "now" | "probeRepository" | "autoRefresh">,
   ) {}
 
   async bringUpToDate(waitMilliseconds = OPEN_WAIT_SECONDS * SECOND): Promise<boolean> {
-    if (!automatic()) return false;
+    if (!this.deps.autoRefresh()) return false;
     const { configuration, collection, refresh } = this.database.workspace();
     if (!configuration.repositories.length) return false;
     if (!collection || collection.configRevision !== configuration.revision) {
@@ -57,7 +53,7 @@ export class Freshness {
     });
     try {
       return await Promise.race([
-        this.refresher.refresh(undefined, undefined, probes).then(
+        (probes ? this.refresher.collectChanged(probes) : this.refresher.refresh()).then(
           () => true,
           () => false,
         ),
@@ -69,7 +65,7 @@ export class Freshness {
   }
 
   refreshIfStale(): boolean {
-    if (this.refresher.running || !automatic()) return false;
+    if (this.refresher.running || !this.deps.autoRefresh()) return false;
     const { configuration, collection, refresh } = this.database.workspace();
     if (!configuration.repositories.length || refresh?.status === "running") return false;
     if (this.failedRecently(refresh)) return false;

@@ -4,15 +4,19 @@ import type { ConfiguredRepository, DiscoveredRepository, SourceConfiguration } 
 import type { Boards } from "../store/boards";
 import { type StoreDatabase, settingsChanged } from "../store/database";
 import { SECOND } from "../time";
+import { uniqueById } from "./git";
 
 const SELECTION_TIMEOUT = 45 * SECOND;
 const DESCRIBE_AT_ONCE = 4;
 export const MAX_REPOSITORIES = 100;
 
 export interface SourceChanges {
+  paths?: string[];
+  importNative?: boolean;
   add?: string[];
   remove?: string[];
   fetch?: boolean;
+  expectedRevision?: number;
 }
 
 type Selection = { kind: "paths"; paths: string[] } | { kind: "native" };
@@ -44,41 +48,37 @@ export class SourceSettings {
         })),
       };
     } catch (error) {
-      throw new BoardError(
-        "invalid_sources",
-        signal.aborted
-          ? "Clone discovery timed out. Search narrower folders."
-          : error instanceof Error
-            ? error.message
-            : "The folders could not be searched.",
-      );
+      if (signal.aborted)
+        throw new BoardError(
+          "invalid_sources",
+          "Clone discovery timed out. Search narrower folders.",
+        );
+      if (error instanceof BoardError) throw error;
+      throw new BoardError("invalid_sources", "The folders could not be searched.");
     }
   }
 
-  async configure(
-    paths: string[] | undefined,
-    importNative: boolean,
-    expectedRevision: number | undefined,
-    changes: SourceChanges,
-  ): Promise<SourceConfiguration> {
+  async configure(changes: SourceChanges): Promise<SourceConfiguration> {
     const current = this.database.sourcesOrEmpty();
-    if (expectedRevision !== undefined && expectedRevision !== current.revision)
+    if (changes.expectedRevision !== undefined && changes.expectedRevision !== current.revision)
       throw settingsChanged();
     const fetch = changes.fetch ?? current.fetch !== false;
-    const adjusting = changes.add !== undefined || changes.remove !== undefined;
-    if (changes.fetch !== undefined && !importNative && paths === undefined && !adjusting)
-      return this.setFetch(current, fetch);
-    const repositories = await this.describe(this.selection(current, paths, importNative, changes));
-    const unique = new Map<string, ConfiguredRepository>();
-    for (const repo of repositories) if (!unique.has(repo.id)) unique.set(repo.id, repo);
-    if (unique.size > MAX_REPOSITORIES)
+    const selecting =
+      changes.importNative === true ||
+      changes.paths !== undefined ||
+      changes.add !== undefined ||
+      changes.remove !== undefined;
+    if (changes.fetch !== undefined && !selecting) return this.setFetch(current, fetch);
+    const repositories = await this.describe(this.selection(current, changes));
+    const unique = uniqueById(repositories);
+    if (unique.length > MAX_REPOSITORIES)
       throw new BoardError(
         "too_many_sources",
         `Select at most ${MAX_REPOSITORIES} repositories per workspace.`,
       );
     const next: SourceConfiguration = {
       revision: current.revision + 1,
-      repositories: [...unique.values()].sort((a, b) => a.id.localeCompare(b.id)),
+      repositories: unique,
       ...(fetch ? {} : { fetch: false }),
     };
     this.database.transaction("IMMEDIATE", () => {
@@ -90,9 +90,7 @@ export class SourceSettings {
 
   private selection(
     current: SourceConfiguration,
-    paths: string[] | undefined,
-    importNative: boolean,
-    changes: SourceChanges,
+    { paths, importNative = false, ...changes }: SourceChanges,
   ): Selection {
     if (changes.add !== undefined || changes.remove !== undefined) {
       if (importNative || paths !== undefined)
@@ -140,14 +138,13 @@ export class SourceSettings {
       }
       return repositories;
     } catch (error) {
-      throw new BoardError(
-        "invalid_sources",
-        signal.aborted
-          ? "Repository selection import timed out. Configure explicit clone paths or narrow the native selection."
-          : error instanceof Error
-            ? error.message
-            : "The repository selection could not be imported.",
-      );
+      if (signal.aborted)
+        throw new BoardError(
+          "invalid_sources",
+          "Repository selection import timed out. Configure explicit clone paths or narrow the native selection.",
+        );
+      if (error instanceof BoardError) throw error;
+      throw new BoardError("invalid_sources", "The repository selection could not be imported.");
     }
   }
 
@@ -159,7 +156,7 @@ export class SourceSettings {
       ...(fetch ? {} : { fetch: false }),
     };
     this.database.transaction("IMMEDIATE", () => {
-      const { collection } = this.database.workspace();
+      const collection = this.database.collectionOrNull();
       const kept =
         collection && collection.configRevision === current.revision
           ? { ...collection, configRevision: next.revision }

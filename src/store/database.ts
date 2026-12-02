@@ -1,12 +1,15 @@
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import type { Dependencies } from "../dependencies";
 import { BoardError } from "../errors";
-import type { ProjectedWorkspace } from "../projection";
-import type { CollectedWorkspace, RefreshProgress, SourceConfiguration } from "../shared";
-import { SECOND } from "../time";
-import { STORE_FILE } from "./paths";
+import type {
+  CollectedWorkspace,
+  ProjectedWorkspace,
+  RefreshProgress,
+  SourceConfiguration,
+} from "../shared";
+import { type Clock, SECOND } from "../time";
+import { STORE_FILE, stateDirectory } from "./paths";
 import { readCollection, readConfiguration, readProgress } from "./schemas";
 
 export const SCHEMA_VERSION = 2;
@@ -26,12 +29,26 @@ export function userVersion(database: DatabaseSync): number {
   return Number(database.prepare("PRAGMA user_version").get()?.user_version ?? 0);
 }
 
+export function storedSchemaVersion(directory = stateDirectory()): {
+  path: string;
+  version: number | null;
+} {
+  const path = join(directory, STORE_FILE);
+  if (!existsSync(path)) return { path, version: null };
+  const database = new DatabaseSync(path, { readOnly: true });
+  try {
+    return { path, version: userVersion(database) };
+  } finally {
+    database.close();
+  }
+}
+
 export class StoreDatabase {
   private database?: DatabaseSync;
 
   constructor(
     readonly directory: string,
-    private readonly deps: Pick<Dependencies, "now" | "timezone">,
+    private readonly deps: Clock & { timezone: () => string },
   ) {}
 
   connection(): DatabaseSync {
@@ -119,6 +136,17 @@ export class StoreDatabase {
       return readConfiguration(row.configuration);
     } catch {
       return { revision: Number(row.revision), repositories: [] };
+    }
+  }
+
+  collectionOrNull(): CollectedWorkspace | null {
+    const { collection } = this.workspaceRow();
+    if (collection === null) return null;
+    try {
+      return readCollection(collection);
+    } catch (error) {
+      if (error instanceof BoardError) return null;
+      throw error;
     }
   }
 

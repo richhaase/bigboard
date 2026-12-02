@@ -8,26 +8,28 @@ import {
   projectSnapshot,
   requireConfigured,
   snapshotIdFor,
-  validateQuery,
 } from "./projection";
 import { Fetcher } from "./refresh/fetch";
 import { Freshness } from "./refresh/freshness";
 import type { ProgressListener } from "./refresh/progress";
-import { type Probes, Refresher, type RefreshResult } from "./refresh/refresher";
+import { Refresher, type RefreshResult } from "./refresh/refresher";
 import type {
   ActivityDigest,
   AreasResult,
-  BoardMetric,
   BoardQuery,
   BoardSnapshot,
   BoardUnchanged,
   ConfiguredRepository,
   DiscoveredRepository,
   EvidenceResult,
+  EvidenceSelection,
   PanelWorkspace,
+  PeoplePage,
   PeopleResult,
+  ScopeQuery,
   SourceConfiguration,
 } from "./shared";
+import { validateQuery } from "./shared";
 import { type SourceChanges, SourceSettings } from "./sources/settings";
 import { Boards, revisionConflict, type SavedBoard } from "./store/boards";
 import { StoreDatabase, type Workspace } from "./store/database";
@@ -35,8 +37,7 @@ import { stateDirectory } from "./store/paths";
 
 export { BoardError } from "./errors";
 export type { RefreshResult } from "./refresh/refresher";
-export { SCHEMA_VERSION } from "./store/database";
-export { stateDirectory } from "./store/paths";
+export { SCHEMA_VERSION, storedSchemaVersion } from "./store/database";
 
 const UNSAVED_BOARD_ID = "00000000-0000-0000-0000-000000000000";
 
@@ -77,21 +78,12 @@ export class BoardStore {
     return this.settings.discover(roots);
   }
 
-  configure(
-    paths: string[] | undefined,
-    importNative: boolean,
-    expectedRevision?: number,
-    changes: SourceChanges = {},
-  ): Promise<SourceConfiguration> {
-    return this.settings.configure(paths, importNative, expectedRevision, changes);
+  configure(changes: SourceChanges): Promise<SourceConfiguration> {
+    return this.settings.configure(changes);
   }
 
-  refresh(
-    signal?: AbortSignal,
-    onProgress?: ProgressListener,
-    probes?: Probes,
-  ): Promise<RefreshResult> {
-    return this.refresher.refresh(signal, onProgress, probes);
+  refresh(signal?: AbortSignal, onProgress?: ProgressListener): Promise<RefreshResult> {
+    return this.refresher.refresh(signal, onProgress);
   }
 
   bringUpToDate(waitMilliseconds?: number): Promise<boolean> {
@@ -127,14 +119,14 @@ export class BoardStore {
     };
   }
 
-  async open(boardId?: string): Promise<BoardSnapshot> {
+  open(boardId?: string): BoardSnapshot {
     if (boardId !== undefined) return this.read(boardId);
     return projectSnapshot(this.boards.create(), this.database.workspace());
   }
 
-  async read(boardId: string): Promise<BoardSnapshot>;
-  async read(boardId: string, knownSnapshotId?: string): Promise<BoardSnapshot | BoardUnchanged>;
-  async read(boardId: string, knownSnapshotId?: string): Promise<BoardSnapshot | BoardUnchanged> {
+  read(boardId: string): BoardSnapshot;
+  read(boardId: string, knownSnapshotId?: string): BoardSnapshot | BoardUnchanged;
+  read(boardId: string, knownSnapshotId?: string): BoardSnapshot | BoardUnchanged {
     if (knownSnapshotId !== undefined) {
       const current = this.database.boardFreshness(boardId);
       if (
@@ -152,11 +144,7 @@ export class BoardStore {
     return projectSnapshot(saved, workspace);
   }
 
-  async update(
-    boardId: string,
-    expectedRevision: number,
-    patch: Partial<BoardQuery>,
-  ): Promise<BoardSnapshot> {
+  update(boardId: string, expectedRevision: number, patch: Partial<BoardQuery>): BoardSnapshot {
     if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1)
       throw new BoardError("invalid_revision", "Use the revision returned by read_board.");
     const saved = this.boards.load(boardId);
@@ -170,35 +158,41 @@ export class BoardStore {
     return projectSnapshot(next, this.database.workspace());
   }
 
-  view(query: BoardQuery) {
+  unsavedBoard(query: ScopeQuery): {
+    board: BoardSnapshot;
+    people: (page?: PeoplePage) => PeopleResult;
+  } {
     const workspace = this.database.workspace();
     const validated = validateQuery(query);
     requireConfigured(workspace.configuration.repositories, validated.repository);
-    const board = projectSnapshot(
-      {
-        boardId: UNSAVED_BOARD_ID,
-        revision: 1,
-        updatedAt: this.deps.now().toISOString(),
-        query: validated,
-      },
-      workspace,
-    );
+    const board: BoardSnapshot = {
+      ...projectSnapshot(
+        {
+          boardId: UNSAVED_BOARD_ID,
+          revision: 1,
+          updatedAt: this.deps.now().toISOString(),
+          query: validated,
+        },
+        workspace,
+      ),
+      unsaved: true,
+    };
     return {
       board,
-      people: (sort?: BoardMetric, cursor?: string): PeopleResult =>
-        projectPeople(board, workspace, board.snapshotId, cursor, sort),
-      areas: (): AreasResult => projectAreas(board, workspace, board.snapshotId),
-      evidence: (bucketStart?: string, cursor?: string, personId?: string): EvidenceResult =>
-        projectEvidence(board, workspace, board.snapshotId, bucketStart, cursor, personId),
+      people: (page: PeoplePage = {}) => projectPeople(board, workspace, board.snapshotId, page),
     };
   }
 
-  async areas(boardId: string, snapshotId: string): Promise<AreasResult> {
+  areas(boardId: string, snapshotId: string): AreasResult {
     const { saved, workspace } = this.boardState(boardId);
     return projectAreas(projectSnapshot(saved, workspace), workspace, snapshotId);
   }
 
-  async digest(days: number, repository: string, compare: boolean): Promise<ActivityDigest> {
+  digest({
+    days = 7,
+    repository = "all",
+    compare = true,
+  }: Partial<ScopeQuery> = {}): ActivityDigest {
     return projectDigest(
       { days, repository, compare },
       this.database.workspace(),
@@ -206,32 +200,14 @@ export class BoardStore {
     );
   }
 
-  async people(
-    boardId: string,
-    snapshotId: string,
-    cursor?: string,
-    sort?: BoardMetric,
-  ): Promise<PeopleResult> {
+  people(boardId: string, snapshotId: string, page: PeoplePage = {}): PeopleResult {
     const { saved, workspace } = this.boardState(boardId);
-    return projectPeople(projectSnapshot(saved, workspace), workspace, snapshotId, cursor, sort);
+    return projectPeople(projectSnapshot(saved, workspace), workspace, snapshotId, page);
   }
 
-  async evidence(
-    boardId: string,
-    snapshotId: string,
-    bucketStart?: string,
-    cursor?: string,
-    personId?: string,
-  ): Promise<EvidenceResult> {
+  evidence(boardId: string, snapshotId: string, selection: EvidenceSelection = {}): EvidenceResult {
     const { saved, workspace } = this.boardState(boardId);
-    return projectEvidence(
-      projectSnapshot(saved, workspace),
-      workspace,
-      snapshotId,
-      bucketStart,
-      cursor,
-      personId,
-    );
+    return projectEvidence(projectSnapshot(saved, workspace), workspace, snapshotId, selection);
   }
 
   private boardState(boardId: string): { saved: SavedBoard; workspace: Workspace } {

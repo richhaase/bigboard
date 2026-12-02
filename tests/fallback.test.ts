@@ -88,10 +88,7 @@ async function collected(t: TestContext, timezone = "UTC") {
     store.close();
     await rm(directory, { recursive: true, force: true });
   });
-  await store.configure(
-    repos.map(repo => repo.path),
-    false,
-  );
+  await store.configure({ paths: repos.map(repo => repo.path) });
   await store.refresh();
   return store;
 }
@@ -143,11 +140,9 @@ for (const timezone of ["UTC", "America/Denver", "Australia/Lord_Howe", "Pacific
           assert.deepEqual(comparable(panel), comparable(server));
           let serverCursor: string | undefined, panelCursor: string | undefined;
           do {
-            const expected: PeopleResult = await store.people(
-              opened.boardId,
-              server.snapshotId,
-              serverCursor,
-            );
+            const expected: PeopleResult = await store.people(opened.boardId, server.snapshotId, {
+              cursor: serverCursor,
+            });
             const actual = structured<PeopleResult>(
               local.callTool("query_people", {
                 snapshot_id: panel.snapshotId,
@@ -168,11 +163,9 @@ for (const timezone of ["UTC", "America/Denver", "Australia/Lord_Howe", "Pacific
                 .start,
             },
           ]) {
-            const expected = await store.evidence(
-              opened.boardId,
-              server.snapshotId,
-              selection.bucket_start,
-            );
+            const expected = await store.evidence(opened.boardId, server.snapshotId, {
+              bucketStart: selection.bucket_start,
+            });
             const actual = structured<EvidenceResult>(
               local.callTool("query_evidence", { snapshot_id: panel.snapshotId, ...selection }),
             );
@@ -279,7 +272,10 @@ test("only a host that has never answered falls back to local data", async t => 
     await bridge.connect(() => {});
     const results = await Promise.all([
       bridge.callTool("read_board", read),
-      bridge.callTool("query_people", { snapshot_id: opened.snapshotId }),
+      bridge.callTool("query_people", {
+        board_id: opened.boardId,
+        snapshot_id: opened.snapshotId,
+      }),
     ]);
     assert.ok(results.every(result => !result.isError));
     assert.equal(announced, 1);
@@ -306,7 +302,13 @@ test("only a host that has never answered falls back to local data", async t => 
     data,
   );
   await answered.connect(() => {});
-  assert.deepEqual(await answered.callTool("query_people", {}), toolError);
+  assert.deepEqual(
+    await answered.callTool("query_people", {
+      board_id: opened.boardId,
+      snapshot_id: opened.snapshotId,
+    }),
+    toolError,
+  );
 });
 
 test("a stale panel reloads newer data and otherwise explains how to reopen", async t => {
@@ -323,7 +325,8 @@ test("a stale panel reloads newer data and otherwise explains how to reopen", as
   });
   await reloading.connect(() => {});
   assert.equal(
-    structured<BoardSnapshot>(await reloading.callTool("read_board", {})).snapshotId,
+    structured<BoardSnapshot>(await reloading.callTool("read_board", { board_id: opened.boardId }))
+      .snapshotId,
     opened.snapshotId,
   );
   for (const reload of [
@@ -337,14 +340,20 @@ test("a stale panel reloads newer data and otherwise explains how to reopen", as
       reload,
     });
     await blocked.connect(() => {});
-    await assert.rejects(blocked.callTool("read_board", {}), /reopen BigBoard/);
+    await assert.rejects(
+      blocked.callTool("read_board", { board_id: opened.boardId }),
+      /reopen BigBoard/,
+    );
   }
   const absent = new FallbackBridge(bridgeFor(opened, refuse), {
     embedded: () => null,
     reload: async () => null,
   });
   await absent.connect(() => {});
-  await assert.rejects(absent.callTool("read_board", {}), /Method not found/);
+  await assert.rejects(
+    absent.callTool("read_board", { board_id: opened.boardId }),
+    /Method not found/,
+  );
 });
 
 async function refusingPanel(

@@ -11,10 +11,12 @@ export interface FetchOutcome {
 export class Fetcher {
   private readonly attempts = new Map<string, number>();
 
-  constructor(private readonly deps: Pick<Dependencies, "now" | "fetchRepository">) {}
+  constructor(
+    private readonly deps: Pick<Dependencies, "now" | "fetchRepository" | "fetchEnabled">,
+  ) {}
 
   enabled(configuration: SourceConfiguration): boolean {
-    return configuration.fetch !== false && process.env.BIGBOARD_FETCH !== "0";
+    return configuration.fetch !== false && this.deps.fetchEnabled();
   }
 
   lastAttempt(repositoryId: string): number {
@@ -33,8 +35,7 @@ export class Fetcher {
             continue;
           }
           this.attempts.set(repo.id, this.deps.now().getTime());
-          if (!(await this.deps.fetchRepository(repo, signal).catch(() => false)))
-            failed.add(repo.id);
+          if (!(await this.deps.fetchRepository(repo, signal))) failed.add(repo.id);
         }
       }),
     );

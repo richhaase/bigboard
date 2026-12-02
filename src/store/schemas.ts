@@ -1,11 +1,6 @@
 import { z } from "zod";
 import { BoardError } from "../errors";
-import type {
-  ActivityRecord,
-  CollectedWorkspace,
-  RefreshProgress,
-  SourceConfiguration,
-} from "../shared";
+import type { CollectedWorkspace, RefreshProgress, SourceConfiguration } from "../shared";
 
 const repository = z.object({
   id: z.string(),
@@ -20,6 +15,23 @@ const configuration = z.object({
   fetch: z.literal(false).optional(),
 });
 
+const count = z.number().int().nonnegative().nullable();
+
+const record = z.object({
+  id: z.string(),
+  repository: z.string(),
+  sha: z.string(),
+  timestamp: z.string(),
+  subject: z.string(),
+  contributor: z.string(),
+  email: z.string(),
+  additions: count,
+  deletions: count,
+  files: z.array(z.object({ path: z.string(), additions: count, deletions: count })),
+  filesTruncated: z.boolean().optional(),
+  url: z.string(),
+});
+
 const collected = z.object({
   repository,
   revision: z.string().nullable(),
@@ -28,9 +40,7 @@ const collected = z.object({
   partial: z.boolean(),
   complete: z.boolean(),
   linesComplete: z.boolean(),
-  records: z.custom<ActivityRecord[]>(
-    value => Array.isArray(value) && value.every(record => typeof record?.timestamp === "string"),
-  ),
+  records: z.array(record),
   error: z.string().nullable(),
   fetchedAt: z.string().nullable().optional(),
   fetchFailed: z.boolean().optional(),

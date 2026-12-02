@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { boardText, digestText } from "../src/format";
+import { boardText, digestText } from "../src/agent-text";
 import type {
   ActivityDigest,
   BoardSnapshot,

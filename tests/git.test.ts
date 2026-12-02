@@ -198,6 +198,19 @@ test("partial clones expose unknown lines and unavailable default refs never use
   assert.match(failed.error ?? "", /default branch/);
 });
 
+test("a clone whose tracking branch was never fetched reports no revision", async t => {
+  const repo = await fixture(t);
+  await writeFile(join(repo.directory, "content.txt"), "one\n");
+  await repo.commit("Published once");
+  await repo.publish();
+  const source = await describeRepository(repo.directory);
+  await repo.git(["update-ref", "-d", `refs/remotes/origin/${source.defaultBranch}`]);
+  const result = await collectGitHistory(source, range);
+  assert.equal(result.revision, null, "an unfetched clone must not report an empty revision");
+  assert.match(result.error ?? "", /has not been fetched/);
+  assert.deepEqual(await probeRepository(source), { revision: null, fetchedAt: null });
+});
+
 test("shallow history remains explicitly incomplete", async t => {
   const repo = await fixture(t);
   await writeFile(join(repo.directory, "content.txt"), "one\n");

@@ -1,26 +1,18 @@
+import { dateLabel } from "../calendar";
 import {
   type ActivityBucket,
   type BoardHighlight,
+  type BoardMetric,
   type BucketInterval,
   STALE_FETCH_DAYS,
 } from "../shared";
 import { DAY } from "../time";
-
-export type Metric = "commits" | "lines";
 
 export const count = new Intl.NumberFormat("en-US");
 export const compact = new Intl.NumberFormat("en-US", {
   notation: "compact",
   maximumFractionDigits: 1,
 });
-
-export function dateLabel(value: string, timezone = "UTC"): string {
-  return new Intl.DateTimeFormat("en-US", {
-    month: "short",
-    day: "numeric",
-    timeZone: timezone,
-  }).format(new Date(value));
-}
 
 export function moment(value: string, timezone: string): string {
   return new Intl.DateTimeFormat("en-US", {
@@ -53,14 +45,6 @@ export function axisLabel(value: string, interval: BucketInterval, timezone: str
         timeZone: timezone,
       }).format(new Date(value))
     : dateLabel(value, timezone);
-}
-
-export function age(value: string, now = Date.now()): string {
-  const minutes = Math.max(0, Math.round((now - Date.parse(value)) / 60_000));
-  if (minutes < 1) return "just now";
-  if (minutes < 60) return `${minutes}m ago`;
-  const hours = Math.round(minutes / 60);
-  return hours < 48 ? `${hours}h ago` : `${Math.round(hours / 24)}d ago`;
 }
 
 export const INTERVAL_TEXT: Record<BucketInterval, { chart: string; instruction: string }> = {
@@ -120,7 +104,7 @@ export function staleFetch(value: string | null | undefined): boolean {
 
 export function columnName(
   bucket: ActivityBucket,
-  metric: Metric,
+  metric: BoardMetric,
   label: (value: string) => string,
 ): string {
   const commits = `${count.format(bucket.commits)} ${bucket.commits === 1 ? "commit" : "commits"}`;
@@ -134,11 +118,11 @@ export function columnName(
   return `${label(bucket.start)}: ${current}, ${count.format(before)} ${unit} in previous period (${label(bucket.previousStart ?? bucket.start)}), ${signed(measure(bucket, metric) - before)}`;
 }
 
-export function measure(bucket: ActivityBucket, metric: Metric): number {
+export function measure(bucket: ActivityBucket, metric: BoardMetric): number {
   return metric === "commits" ? bucket.commits : bucket.additions + bucket.deletions;
 }
 
-export function priorMeasure(bucket: ActivityBucket, metric: Metric): number | null {
+export function priorMeasure(bucket: ActivityBucket, metric: BoardMetric): number | null {
   if (metric === "commits") return bucket.previousCommits;
   return bucket.previousAdditions === null ||
     bucket.previousAdditions === undefined ||

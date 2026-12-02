@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import type { Dependencies } from "../dependencies";
 import type { RefreshProgress } from "../shared";
 import type { StoreDatabase } from "../store/database";
+import type { Clock } from "../time";
 
 export type ProgressListener = (progress: RefreshProgress) => void;
 
@@ -18,7 +18,7 @@ export class ProgressReporter {
 
   constructor(
     private readonly database: StoreDatabase,
-    private readonly deps: Pick<Dependencies, "now">,
+    private readonly deps: Clock,
     private readonly listeners: Set<ProgressListener>,
     startedAt: string,
     totalRepositories: number,
@@ -46,6 +46,12 @@ export class ProgressReporter {
 
   say(message: string): void {
     this.progress.message = message;
+    this.publish();
+  }
+
+  reused(count: number): void {
+    if (!count) return;
+    this.progress.git.completedRepositories += count;
     this.publish();
   }
 

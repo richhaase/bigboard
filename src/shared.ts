@@ -1,4 +1,5 @@
 import { version } from "../package.json";
+import { BoardError } from "./errors";
 
 export const APP_VERSION = version;
 export const MAX_EVIDENCE_FILES = 25;
@@ -14,10 +15,14 @@ export type RepositoryFilter = string;
 export type BoardViewMode = "activity" | "people";
 export type BoardMetric = "commits" | "lines";
 
-export interface BoardQuery {
-  days: PeriodDays;
+export interface ScopeQuery {
+  days: number;
   repository: RepositoryFilter;
   compare: boolean;
+}
+
+export interface BoardQuery extends ScopeQuery {
+  days: PeriodDays;
 }
 
 export interface ConfiguredRepository {
@@ -66,6 +71,37 @@ export interface GitCollectionResult {
   error: string | null;
   fetchedAt?: string | null;
   fetchFailed?: boolean;
+}
+
+export function byCodeUnit(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+export function trackingRef(
+  repository: Pick<ConfiguredRepository, "remote" | "defaultBranch">,
+): string {
+  return `refs/remotes/${repository.remote}/${repository.defaultBranch}`;
+}
+
+export function commitUrl(repository: string, sha: string): string {
+  return `https://github.com/${repository}/commit/${sha}`;
+}
+
+export function emptyCollection(
+  repository: ConfiguredRepository,
+  error: string | null,
+): GitCollectionResult {
+  return {
+    repository,
+    revision: null,
+    ref: trackingRef(repository),
+    shallow: false,
+    partial: false,
+    complete: false,
+    linesComplete: false,
+    records: [],
+    error,
+  };
 }
 
 export interface CollectedWorkspace {
@@ -152,14 +188,14 @@ export interface RefreshProgress {
   message: string;
 }
 
-export interface BoardSnapshot {
+export interface BoardSnapshot<Q extends ScopeQuery = BoardQuery> {
   initialView?: BoardViewMode;
   refresh?: RefreshProgress | null;
   boardId: string;
   revision: number;
   snapshotId: string;
   updatedAt: string;
-  query: BoardQuery;
+  query: Q;
   scope: { since: string; until: string; timezone: string };
   coverage: { source: "git"; complete: boolean; note: string; repositories: RepositoryCoverage[] };
   configuration: { revision: number; repositories: string[]; needsRefresh: boolean };
@@ -242,7 +278,7 @@ export interface SelectionContext {
   recordIds: string[];
   recordIdsTruncated?: boolean;
   view?: BoardViewMode;
-  metric?: "commits" | "lines";
+  metric?: BoardMetric;
   personId?: string | null;
   unsaved?: boolean;
   summary?: {
@@ -273,7 +309,7 @@ export interface DigestCommit {
 }
 
 export interface ActivityDigest {
-  query: { days: number; repository: RepositoryFilter; compare: boolean };
+  query: ScopeQuery;
   scope: BoardSnapshot["scope"];
   coverage: BoardSnapshot["coverage"];
   collectedAt: string | null;
@@ -298,3 +334,56 @@ export interface DiscoveredRepository {
 }
 
 export const BOARD_RESOURCE_URI = "ui://bigboard/activity.html";
+
+type SnapshotArgs = { board_id: string; snapshot_id: string };
+
+export type PanelToolArgs = {
+  read_board: { board_id: string; known_snapshot_id?: string };
+  update_board: { board_id: string; expected_revision: number } & Partial<BoardQuery>;
+  query_people: SnapshotArgs & { cursor?: string; sort?: BoardMetric };
+  query_evidence: SnapshotArgs & { bucket_start?: string; person_id?: string; cursor?: string };
+  query_areas: SnapshotArgs;
+  refresh_sources: Record<string, never>;
+};
+
+export type PanelTool = keyof PanelToolArgs;
+
+export interface PeoplePage {
+  cursor?: string;
+  sort?: BoardMetric;
+}
+
+export interface EvidenceSelection {
+  bucketStart?: string;
+  cursor?: string;
+  personId?: string;
+}
+
+export interface ProjectedBoard<Q extends ScopeQuery = BoardQuery> {
+  boardId: string;
+  revision: number;
+  updatedAt: string;
+  query: Q;
+}
+
+export interface ProjectedWorkspace extends PanelWorkspace {
+  refresh: RefreshProgress | null;
+}
+
+export function validateQuery(value: unknown): BoardQuery {
+  const query = value as Partial<BoardQuery> | null;
+  const days = PERIOD_DAYS.find(option => option === query?.days);
+  if (
+    !query ||
+    days === undefined ||
+    typeof query.repository !== "string" ||
+    !query.repository ||
+    typeof query.compare !== "boolean"
+  ) {
+    throw new BoardError(
+      "invalid_query",
+      `Use days ${PERIOD_DAYS.join(", ")}, a configured repository or all, and a boolean comparison setting.`,
+    );
+  }
+  return { days, repository: query.repository, compare: query.compare };
+}

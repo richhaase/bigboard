@@ -1,5 +1,6 @@
 import { type BoardSnapshot, type RefreshProgress, STALE_FETCH_DAYS } from "../../shared";
-import { age, moment, staleFetch } from "../format";
+import { ago } from "../../time";
+import { moment, staleFetch } from "../format";
 
 export function RefreshStatus({
   progress,
@@ -116,7 +117,7 @@ export function SourceStatus({ board, timezone }: { board: BoardSnapshot; timezo
               </p>
               {source.fetchedAt && (
                 <p className={staleFetch(source.fetchedAt) ? "source-stale" : undefined}>
-                  Last fetch recorded {age(source.fetchedAt)}
+                  Last fetch recorded {ago(source.fetchedAt)}
                 </p>
               )}
               {source.fetchFailed && <p className="source-error">The last fetch failed</p>}
@@ -155,18 +156,18 @@ export function Freshness({ board }: { board: BoardSnapshot }) {
   const stale = fetched.filter(source => staleFetch(source.fetchedAt)).length;
   return (
     <p className="freshness">
-      Collected {age(board.collectedAt)}
+      Collected {ago(board.collectedAt)}
       {oldest && (
         <>
           {" "}
           ·{" "}
           <span
             className={stale ? "stale" : undefined}
-            title={`${oldest.repository} was last fetched ${age(oldest.fetchedAt)}`}
+            title={`${oldest.repository} was last fetched ${ago(oldest.fetchedAt)}`}
           >
             {stale
               ? `${stale} ${stale === 1 ? "clone" : "clones"} not fetched in ${STALE_FETCH_DAYS}+ days`
-              : `clones fetched within ${age(oldest.fetchedAt).replace(" ago", "")}`}
+              : `clones fetched within ${ago(oldest.fetchedAt).replace(" ago", "")}`}
           </span>
         </>
       )}

@@ -1,50 +1,38 @@
-import type { BoardController } from "../controller";
+import { closeActivityEvidence, closePersonEvidence } from "../focus";
 import { moment } from "../format";
 import type { ViewProps } from "../view-model";
 import { CommitRow, SelectionAction } from "./parts";
 
-export function closeActivityEvidence(controller: BoardController, start: string | undefined) {
-  void controller.selectBucket(null).then(() => {
-    if (start) document.querySelector<HTMLButtonElement>(`[data-bucket-start="${start}"]`)?.focus();
-  });
-}
-
-export function closePersonEvidence(controller: BoardController, id: string | undefined) {
-  void controller.selectPerson(null).then(() => {
-    if (id)
-      [...document.querySelectorAll<HTMLButtonElement>("[data-person-id]")]
-        .find(button => button.dataset.personId === id)
-        ?.focus();
-  });
-}
-
 export function DetailPane(props: ViewProps) {
   const { controller, state } = props;
-  const { selected, selectedPerson, label, timezone, historyComplete } = props.view;
+  const { selectedBucket, selectedPerson, label, timezone, historyComplete } = props.view;
   return (
-    <aside className="detail-pane" aria-label={selected ? "Activity evidence" : "People evidence"}>
-      {selected ? (
+    <aside
+      className="detail-pane"
+      aria-label={selectedBucket ? "Activity evidence" : "People evidence"}
+    >
+      {selectedBucket ? (
         <>
           <div className="detail-heading">
             <div>
               <p className="eyebrow">Selected interval</p>
-              <h2>{label(selected.start)}</h2>
+              <h2>{label(selectedBucket.start)}</h2>
             </div>
             <button
               type="button"
               className="close-detail"
               aria-label="Close activity evidence"
               title="Close (Esc)"
-              onClick={() => closeActivityEvidence(controller, selected?.start)}
+              onClick={() => closeActivityEvidence(controller, selectedBucket?.start)}
             >
               ×
             </button>
           </div>
           <p className="selection-interval">
-            {moment(selected.start, timezone)} – {moment(selected.end, timezone)}
+            {moment(selectedBucket.start, timezone)} – {moment(selectedBucket.end, timezone)}
           </p>
           <p className="detail-count">
-            {selected.commits}
+            {selectedBucket.commits}
             {historyComplete ? "" : "+"} supporting commits
           </p>
         </>
@@ -86,7 +74,7 @@ export function DetailPane(props: ViewProps) {
           ))}
         </section>
       )}
-      {state.nextCursor && (
+      {state.evidenceNextCursor && (
         <div className="load-more">
           <span>
             {state.records.length} of {state.totalRecords}
@@ -94,7 +82,7 @@ export function DetailPane(props: ViewProps) {
           <button
             type="button"
             disabled={state.evidenceLoading}
-            onClick={() => void controller.loadMore()}
+            onClick={() => void controller.loadMoreEvidence()}
           >
             {state.evidenceLoading ? "Loading…" : "Load more evidence"}
           </button>

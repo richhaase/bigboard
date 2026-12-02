@@ -1,5 +1,5 @@
 import type { BucketInterval } from "./shared";
-import { HOUR } from "./time";
+import { HOUR, SECOND } from "./time";
 
 const WEEK_STARTS_ON = 0;
 const formatters = new Map<string, Intl.DateTimeFormat>();
@@ -58,7 +58,9 @@ function wallTime(
 
 function offset(instant: number, timezone: string): number {
   const [year, month, day, hour, minute, second] = wallTime(instant, timezone);
-  return Date.UTC(year, month - 1, day, hour, minute, second) - Math.floor(instant / 1000) * 1000;
+  return (
+    Date.UTC(year, month - 1, day, hour, minute, second) - Math.floor(instant / SECOND) * SECOND
+  );
 }
 
 function instantAt(
@@ -174,6 +176,14 @@ export function zoneLabel(instant: string, timezone: string): string {
       .formatToParts(new Date(instant))
       .find(part => part.type === "timeZoneName")?.value ?? timezone
   );
+}
+
+export function dateLabel(instant: string, timezone = "UTC"): string {
+  return new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    timeZone: timezone,
+  }).format(new Date(instant));
 }
 
 export function localMoment(instant: string, timezone: string): string {

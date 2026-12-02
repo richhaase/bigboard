@@ -80,15 +80,6 @@ export function plural(value: number, noun: string, many = `${noun}s`): string {
   return `${number(value)} ${value === 1 ? noun : many}`;
 }
 
-export function ago(instant: string | null | undefined, now: number): string {
-  if (!instant) return "never";
-  const minutes = Math.max(0, Math.round((now - Date.parse(instant)) / 60_000));
-  if (minutes < 1) return "just now";
-  if (minutes < 60) return `${minutes}m ago`;
-  const hours = Math.round(minutes / 60);
-  return hours < 48 ? `${hours}h ago` : `${Math.round(hours / 24)}d ago`;
-}
-
 export function homeRelative(path: string): string {
   const home = homedir();
   return path === home ? "~" : path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path;

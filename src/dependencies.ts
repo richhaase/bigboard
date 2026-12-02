@@ -7,9 +7,9 @@ import {
   importNativeSources,
   probeRepository,
 } from "./sources/git";
+import type { Clock } from "./time";
 
-export interface Dependencies {
-  now: () => Date;
+export interface Dependencies extends Clock {
   timezone: () => string;
   describeRepository: typeof describeRepository;
   importNativeSources: typeof importNativeSources;
@@ -17,6 +17,8 @@ export interface Dependencies {
   collectGitHistory: typeof collectGitHistory;
   probeRepository: typeof probeRepository;
   fetchRepository: typeof fetchRepository;
+  autoRefresh: () => boolean;
+  fetchEnabled: () => boolean;
 }
 
 export function withDefaults(overrides: Partial<Dependencies>): Dependencies {
@@ -29,6 +31,8 @@ export function withDefaults(overrides: Partial<Dependencies>): Dependencies {
     collectGitHistory,
     probeRepository,
     fetchRepository,
+    autoRefresh: () => process.env.BIGBOARD_AUTO_REFRESH !== "0",
+    fetchEnabled: () => process.env.BIGBOARD_FETCH !== "0",
     ...overrides,
   };
 }
