@@ -1,13 +1,9 @@
 import { randomUUID } from "node:crypto";
-import type { RefreshProgress } from "../core/shared";
+import type { RefreshProgress } from "../core/refresh";
 import type { Clock } from "../core/time";
 import type { StoreDatabase } from "../store/database";
 
 export type ProgressListener = (progress: RefreshProgress) => void;
-
-export function progressSentence(message: string, completed: number, total: number): string {
-  return `${message} Git repositories checked ${completed}/${total}.`;
-}
 
 export function notify(listeners: Iterable<ProgressListener>, progress: RefreshProgress): void {
   for (const listener of listeners) {

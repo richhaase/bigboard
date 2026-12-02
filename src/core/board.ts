@@ -1,116 +1,6 @@
-import { version } from "../../package.json";
-import { BoardError } from "./errors";
-
-export const APP_VERSION = version;
-export const MAX_EVIDENCE_FILES = 25;
-export const PERIOD_DAYS = [1, 7, 14, 30, 90, 180] as const;
-export const COLLECTION_DAYS = 180;
-export const AUTO_REFRESH_HOURS = 6;
-export const STALE_FETCH_DAYS = 7;
-export const FETCH_INTERVAL_MINUTES = 5;
-export const RETRY_AFTER_FAILURE_MINUTES = 10;
-export const OPEN_WAIT_SECONDS = 45;
-export type PeriodDays = (typeof PERIOD_DAYS)[number];
-export type BucketInterval = "hour" | "day" | "week";
-export type RepositoryFilter = string;
-export type BoardViewMode = "activity" | "people";
-export type BoardMetric = "commits" | "lines";
-
-export interface ScopeQuery {
-  days: number;
-  repository: RepositoryFilter;
-  compare: boolean;
-}
-
-export interface BoardQuery extends ScopeQuery {
-  days: PeriodDays;
-}
-
-export interface ConfiguredRepository {
-  id: string;
-  path: string;
-  remote: string;
-  defaultBranch: string;
-}
-
-export interface SourceConfiguration {
-  revision: number;
-  repositories: ConfiguredRepository[];
-  fetch?: false;
-}
-
-export interface FileChange {
-  path: string;
-  additions: number | null;
-  deletions: number | null;
-}
-
-export interface ActivityRecord {
-  id: string;
-  repository: string;
-  sha: string;
-  timestamp: string;
-  subject: string;
-  contributor: string;
-  email: string;
-  additions: number | null;
-  deletions: number | null;
-  files: FileChange[];
-  filesTruncated?: boolean;
-  url: string;
-}
-
-export interface GitCollectionResult {
-  repository: ConfiguredRepository;
-  head: string | null;
-  ref: string;
-  shallow: boolean;
-  partial: boolean;
-  complete: boolean;
-  linesComplete: boolean;
-  records: ActivityRecord[];
-  error: string | null;
-  fetchedAt?: string | null;
-  fetchFailed?: boolean;
-  fetchError?: string;
-}
-
-export function byCodeUnit(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0;
-}
-
-export function trackingRef(
-  repository: Pick<ConfiguredRepository, "remote" | "defaultBranch">,
-): string {
-  return `refs/remotes/${repository.remote}/${repository.defaultBranch}`;
-}
-
-export function commitUrl(repository: string, sha: string): string {
-  return `https://github.com/${repository}/commit/${sha}`;
-}
-
-export interface CollectedWorkspace {
-  id: string;
-  configurationRevision: number;
-  collectedAt: string;
-  since: string;
-  until: string;
-  git: GitCollectionResult[];
-}
-
-export interface PanelWorkspace {
-  trimmed?: true;
-  timezone?: string;
-  generation: number;
-  configuration: { revision: number; repositories: Omit<ConfiguredRepository, "path">[] };
-  collection:
-    | (Omit<CollectedWorkspace, "git"> & {
-        git: (Omit<GitCollectionResult, "repository"> & {
-          repository: Omit<ConfiguredRepository, "path">;
-        })[];
-      })
-    | null;
-}
+import type { ActivityRecord } from "./collection";
+import type { BoardMetric, BoardQuery, BoardViewMode, BucketInterval, ScopeQuery } from "./query";
+import type { RefreshProgress } from "./refresh";
 
 export interface RepositoryTotal {
   repository: string;
@@ -162,16 +52,6 @@ export interface ActivityBucket {
   previousDeletions: number | null;
   recordIds: string[];
   recordIdsTruncated: boolean;
-}
-
-export interface RefreshProgress {
-  id: string;
-  status: "running" | "complete" | "failed" | "cancelled";
-  startedAt: string;
-  updatedAt: string;
-  finishedAt: string | null;
-  git: { completedRepositories: number; totalRepositories: number };
-  message: string;
 }
 
 export interface BoardSnapshot<Q extends ScopeQuery = BoardQuery> {
@@ -312,13 +192,6 @@ export interface ActivityDigest {
   activity: { start: string; end: string; commits: number; additions: number; deletions: number }[];
 }
 
-export interface DiscoveredRepository {
-  id: string;
-  path: string;
-  defaultBranch: string;
-  configured: boolean;
-}
-
 export interface PeoplePage {
   cursor?: string;
   sort?: BoardMetric;
@@ -335,26 +208,4 @@ export interface ProjectedBoard<Q extends ScopeQuery = BoardQuery> {
   revision: number;
   updatedAt: string;
   query: Q;
-}
-
-export interface ProjectedWorkspace extends PanelWorkspace {
-  refresh: RefreshProgress | null;
-}
-
-export function validateQuery(value: unknown): BoardQuery {
-  const query = value as Partial<BoardQuery> | null;
-  const days = PERIOD_DAYS.find(option => option === query?.days);
-  if (
-    !query ||
-    days === undefined ||
-    typeof query.repository !== "string" ||
-    !query.repository ||
-    typeof query.compare !== "boolean"
-  ) {
-    throw new BoardError(
-      "invalid_query",
-      `Use days ${PERIOD_DAYS.join(", ")}, a configured repository or all, and a boolean comparison setting.`,
-    );
-  }
-  return { days, repository: query.repository, compare: query.compare };
 }

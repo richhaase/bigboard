@@ -1,7 +1,7 @@
 import { parseArgs } from "node:util";
 import { BoardStore } from "../board-store";
 import { describeError } from "../core/errors";
-import { progressSentence } from "../refresh/progress";
+import { progressSentence } from "../core/refresh";
 import { doctor, install } from "./install";
 import {
   renderDoctor,

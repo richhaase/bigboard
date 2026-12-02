@@ -1,4 +1,4 @@
-import type { BucketInterval } from "./shared";
+import type { BucketInterval } from "./query";
 import { HOUR, SECOND } from "./time";
 
 const WEEK_STARTS_ON = 0;

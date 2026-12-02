@@ -1,4 +1,5 @@
-import type { BoardMetric, BoardQuery, EvidenceSelection, PeoplePage } from "./shared";
+import type { EvidenceSelection, PeoplePage } from "./board";
+import type { BoardMetric, BoardQuery } from "./query";
 
 export const BOARD_RESOURCE_URI = "ui://bigboard/activity.html";
 

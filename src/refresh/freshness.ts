@@ -1,13 +1,12 @@
+import type { CollectedWorkspace } from "../core/collection";
 import {
   AUTO_REFRESH_HOURS,
-  type CollectedWorkspace,
-  type ConfiguredRepository,
   FETCH_INTERVAL_MINUTES,
   OPEN_WAIT_SECONDS,
   RETRY_AFTER_FAILURE_MINUTES,
   type RefreshProgress,
-  type SourceConfiguration,
-} from "../core/shared";
+} from "../core/refresh";
+import type { ConfiguredRepository, SourceConfiguration } from "../core/sources";
 import { HOUR, MINUTE, SECOND } from "../core/time";
 import type { Dependencies } from "../sources/dependencies";
 import type { StoreDatabase } from "../store/database";

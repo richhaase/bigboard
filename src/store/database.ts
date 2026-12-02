@@ -1,13 +1,10 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import type { CollectedWorkspace, ProjectedWorkspace } from "../core/collection";
 import { BoardError } from "../core/errors";
-import type {
-  CollectedWorkspace,
-  ProjectedWorkspace,
-  RefreshProgress,
-  SourceConfiguration,
-} from "../core/shared";
+import type { RefreshProgress } from "../core/refresh";
+import type { SourceConfiguration } from "../core/sources";
 import { type Clock, SECOND } from "../core/time";
 import { migrateToVersion3 } from "./migrate";
 import { STORE_FILE, stateDirectory } from "./paths";

@@ -8,6 +8,13 @@ import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import type { JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
 import { JSDOM, VirtualConsole } from "jsdom";
 import { BoardStore } from "../src/board-store";
+import type {
+  BoardSnapshot,
+  EvidenceResult,
+  PeopleResult,
+  SelectionContext,
+} from "../src/core/board";
+import type { ActivityRecord } from "../src/core/collection";
 import {
   embedPanelData,
   MAX_PANEL_DATA_LENGTH,
@@ -16,15 +23,8 @@ import {
   panelDataFromHtml,
 } from "../src/core/panel-data";
 import { BOARD_RESOURCE_URI } from "../src/core/panel-protocol";
-import {
-  type ActivityRecord,
-  type BoardSnapshot,
-  type ConfiguredRepository,
-  type EvidenceResult,
-  PERIOD_DAYS,
-  type PeopleResult,
-  type SelectionContext,
-} from "../src/core/shared";
+import { PERIOD_DAYS } from "../src/core/query";
+import type { ConfiguredRepository } from "../src/core/sources";
 import { DAY } from "../src/core/time";
 import type { BoardBridge, ToolResult } from "../src/ui/bridge-contract";
 import { BoardController, OPENING_WAIT_MILLISECONDS } from "../src/ui/controller";

@@ -1,14 +1,14 @@
 import { basename, dirname } from "node:path";
 import type { RefreshResult } from "../board-store";
-import { dateLabel, zoneLabel } from "../core/calendar";
 import type {
   ActivityDigest,
-  BoardMetric,
   BoardSnapshot,
   PeopleResult,
   RepositoryCoverage,
-  SourceConfiguration,
-} from "../core/shared";
+} from "../core/board";
+import { dateLabel, zoneLabel } from "../core/calendar";
+import type { BoardMetric } from "../core/query";
+import type { SourceConfiguration } from "../core/sources";
 import { ago } from "../core/time";
 import type { DoctorReport, InstallReport, Registration, SkillLink } from "./install";
 import {

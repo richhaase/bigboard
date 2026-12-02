@@ -1,3 +1,18 @@
+import type {
+  ActivityDigest,
+  AreasResult,
+  AreaTotal,
+  BoardHighlight,
+  BoardSnapshot,
+  EvidenceResult,
+  EvidenceSelection,
+  PeoplePage,
+  PeopleResult,
+  PersonSummary,
+  ProjectedBoard,
+  RepositoryCoverage,
+  RepositoryTotal,
+} from "./board";
 import {
   bucketSpans,
   intervalFor,
@@ -7,27 +22,16 @@ import {
   type Span,
   spanIndex,
 } from "./calendar";
+import {
+  type ActivityRecord,
+  MAX_EVIDENCE_FILES,
+  type PanelWorkspace,
+  type ProjectedWorkspace,
+} from "./collection";
 import { BoardError } from "./errors";
-import type {
-  ActivityDigest,
-  ActivityRecord,
-  AreasResult,
-  AreaTotal,
-  BoardHighlight,
-  BoardSnapshot,
-  EvidenceResult,
-  EvidenceSelection,
-  PanelWorkspace,
-  PeoplePage,
-  PeopleResult,
-  PersonSummary,
-  ProjectedBoard,
-  ProjectedWorkspace,
-  RepositoryCoverage,
-  RepositoryTotal,
-  ScopeQuery,
-} from "./shared";
-import { byCodeUnit, MAX_EVIDENCE_FILES, trackingRef } from "./shared";
+import type { ScopeQuery } from "./query";
+import { trackingRef } from "./sources";
+import { byCodeUnit } from "./text";
 
 const PAGE_SIZE = 25;
 const MAX_CURSOR_LENGTH = 16_384;

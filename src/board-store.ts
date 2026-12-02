@@ -1,3 +1,14 @@
+import type {
+  ActivityDigest,
+  AreasResult,
+  BoardSnapshot,
+  BoardUnchanged,
+  EvidenceResult,
+  EvidenceSelection,
+  PeoplePage,
+  PeopleResult,
+} from "./core/board";
+import type { PanelWorkspace } from "./core/collection";
 import { BoardError } from "./core/errors";
 import { toPanelWorkspace } from "./core/panel-data";
 import {
@@ -9,22 +20,8 @@ import {
   requireConfigured,
   snapshotIdFor,
 } from "./core/projection";
-import type {
-  ActivityDigest,
-  AreasResult,
-  BoardQuery,
-  BoardSnapshot,
-  BoardUnchanged,
-  DiscoveredRepository,
-  EvidenceResult,
-  EvidenceSelection,
-  PanelWorkspace,
-  PeoplePage,
-  PeopleResult,
-  ScopeQuery,
-  SourceConfiguration,
-} from "./core/shared";
-import { validateQuery } from "./core/shared";
+import { type BoardQuery, type ScopeQuery, validateQuery } from "./core/query";
+import type { DiscoveredRepository, SourceConfiguration } from "./core/sources";
 import { Fetcher } from "./refresh/fetch";
 import { Freshness } from "./refresh/freshness";
 import type { ProgressListener } from "./refresh/progress";

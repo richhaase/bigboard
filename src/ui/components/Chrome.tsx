@@ -1,6 +1,6 @@
 import { BIGBOARD_ICON_DATA_URL } from "../../core/branding";
 import { zoneLabel } from "../../core/calendar";
-import { PERIOD_DAYS } from "../../core/shared";
+import { PERIOD_DAYS } from "../../core/query";
 import { periodLabel, timeLabel } from "../format";
 import type { ShellProps, ViewProps } from "../view-model";
 import { Freshness, RefreshStatus, SourceStatus } from "./SourceStatus";

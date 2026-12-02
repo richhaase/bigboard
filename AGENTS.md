@@ -71,14 +71,19 @@ when behaviour changes.
   renderers; `src/mcp` holds the MCP server (`stdio.ts` runs `server.ts`) and
   the agent text.
 - `src/core` holds the modules with no I/O that the server, the terminal, and
-  the panel share: types, errors, time, the calendar, projections, the panel
-  protocol and data, and branding. Nothing in `src/core` imports from another
-  source folder.
+  the panel share: the types, split by subject (`query`, `sources`,
+  `collection`, `refresh`, `board`), errors, time, the calendar, projections,
+  the panel protocol and data, and branding. Nothing in `src/core` imports
+  from another source folder. `src/paths.ts` reads the environment's
+  directory overrides for the store, the sources, and install.
 - `src/board-store.ts` is the one entry point to stored state. It delegates to
   `src/store` (SQLite, schema version, saved boards, and validation of stored
   JSON), `src/sources/settings.ts` (the repository selection),
   `src/refresh` (fetching, collection, progress, and the open-time freshness
-  rules), and `src/sources/git.ts` (every Git command).
+  rules), and the Git modules in `src/sources`: `repository.ts`,
+  `discovery.ts`, `git-fetch.ts`, and `history.ts`. Every Git command runs
+  through `runGit` in `src/sources/git-command.ts`, the only place that
+  starts Git.
 - `src/core/projection.ts` and `src/core/calendar.ts` turn collected history
   into boards and are shared with the panel in `src/ui`.
 - In `src/ui`, `controller.ts` owns all panel state, `view-model.ts` derives

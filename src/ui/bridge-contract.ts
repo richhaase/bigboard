@@ -1,5 +1,3 @@
-import { BoardError, isBoardErrorCode } from "../core/errors";
-import type { PanelTool, PanelToolArgs } from "../core/panel-protocol";
 import type {
   AreasResult,
   BoardSnapshot,
@@ -7,7 +5,9 @@ import type {
   EvidenceResult,
   PeopleResult,
   SelectionContext,
-} from "../core/shared";
+} from "../core/board";
+import { BoardError, isBoardErrorCode } from "../core/errors";
+import type { PanelTool, PanelToolArgs } from "../core/panel-protocol";
 
 export interface ToolResult {
   isError?: boolean;

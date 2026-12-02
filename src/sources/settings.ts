@@ -3,12 +3,12 @@ import type {
   ConfiguredRepository,
   DiscoveredRepository,
   SourceConfiguration,
-} from "../core/shared";
+} from "../core/sources";
 import { SECOND } from "../core/time";
 import type { Boards } from "../store/boards";
 import { type StoreDatabase, settingsChanged } from "../store/database";
 import type { Dependencies } from "./dependencies";
-import { DESCRIBE_AT_ONCE, uniqueById } from "./git";
+import { DESCRIBE_AT_ONCE, uniqueById } from "./discovery";
 import { mapLimited } from "./pool";
 
 const SELECTION_TIMEOUT = 45 * SECOND;

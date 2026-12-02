@@ -1,16 +1,7 @@
-import { homedir } from "node:os";
-import { isAbsolute, join } from "node:path";
+import { join } from "node:path";
+import { absoluteEnvironmentPath, xdgDirectory } from "../paths";
 
 export const STORE_FILE = "boards.sqlite";
-
-export function absoluteEnvironmentPath(name: string): string | undefined {
-  const value = process.env[name];
-  return value && isAbsolute(value) ? value : undefined;
-}
-
-export function xdgDirectory(variable: string, ...fallback: string[]): string {
-  return absoluteEnvironmentPath(variable) ?? join(homedir(), ...fallback);
-}
 
 export function stateDirectory(): string {
   return (

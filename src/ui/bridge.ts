@@ -1,8 +1,10 @@
 import { App } from "@modelcontextprotocol/ext-apps";
+import type { SelectionContext } from "../core/board";
+import type { PanelWorkspace } from "../core/collection";
 import { panelDataFromHtml, parsePanelData } from "../core/panel-data";
 import { BOARD_RESOURCE_URI, type PanelTool, type PanelToolArgs } from "../core/panel-protocol";
-import { APP_VERSION, type PanelWorkspace, type SelectionContext } from "../core/shared";
 import { SECOND } from "../core/time";
+import { APP_VERSION } from "../core/version";
 import type { BoardBridge, BridgeHandlers, ToolResult } from "./bridge-contract";
 
 const REFRESH_CALL_TIMEOUT = 180 * SECOND;

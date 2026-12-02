@@ -1,4 +1,5 @@
-import { type BoardSnapshot, type RefreshProgress, STALE_FETCH_DAYS } from "../../core/shared";
+import type { BoardSnapshot } from "../../core/board";
+import { type RefreshProgress, STALE_FETCH_DAYS } from "../../core/refresh";
 import { ago } from "../../core/time";
 import { plural, staleFetch, timeLabel } from "../format";
 

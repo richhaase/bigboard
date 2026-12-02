@@ -5,16 +5,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
 import { promisify } from "node:util";
-import {
-  collectGitHistory,
-  describeRepository,
-  discoverRepositories,
-  fetchRepository,
-  githubRepository,
-  importNativeSources,
-  probeRepository,
-  scrubGitMessage,
-} from "../src/sources/git";
+import { discoverRepositories, importNativeSources } from "../src/sources/discovery";
+import { fetchRepository, scrubGitMessage } from "../src/sources/git-fetch";
+import { collectGitHistory, probeRepository } from "../src/sources/history";
+import { describeRepository, githubRepository } from "../src/sources/repository";
 
 const exec = promisify(execFile);
 async function fixture(t: TestContext, root?: string) {

@@ -17,9 +17,10 @@ import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { SCHEMA_VERSION, storedSchemaVersion } from "../board-store";
 import { BoardError } from "../core/errors";
-import { APP_VERSION, byCodeUnit } from "../core/shared";
+import { byCodeUnit } from "../core/text";
 import { MINUTE } from "../core/time";
-import { absoluteEnvironmentPath, xdgDirectory } from "../store/paths";
+import { APP_VERSION } from "../core/version";
+import { absoluteEnvironmentPath, xdgDirectory } from "../paths";
 
 const REGISTRATION_TIMEOUT = MINUTE;
 

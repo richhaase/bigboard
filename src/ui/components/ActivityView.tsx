@@ -1,4 +1,4 @@
-import type { AreaTotal, BoardHighlight, RepositoryTotal } from "../../core/shared";
+import type { AreaTotal, BoardHighlight, RepositoryTotal } from "../../core/board";
 import {
   compact,
   count,
