@@ -31,7 +31,6 @@ import { byCodeUnit, MAX_EVIDENCE_FILES, trackingRef } from "./shared";
 
 const PAGE_SIZE = 25;
 const MAX_CURSOR_LENGTH = 16_384;
-const MAX_PERSON_ID_LENGTH = 8192;
 const MAX_BUCKET_RECORDS = 420;
 
 function encode(value: unknown): string {
@@ -667,7 +666,7 @@ export function projectEvidence(
   snapshotId: string,
   { bucketStart, cursor, personId }: EvidenceSelection = {},
 ): EvidenceResult {
-  if (personId !== undefined && (!personId || personId.length > MAX_PERSON_ID_LENGTH))
+  if (personId === "")
     throw new BoardError("selection_not_found", "Use a personId returned by query_people.");
   const selected = selection(board, workspace, snapshotId, bucketStart);
   const records =

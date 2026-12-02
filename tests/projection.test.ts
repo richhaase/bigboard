@@ -18,7 +18,7 @@ import { SourceSettings } from "../src/sources/settings";
 import { Boards } from "../src/store/boards";
 import { StoreDatabase } from "../src/store/database";
 import { stateDirectory } from "../src/store/paths";
-import { collectedStore, NOW, REPOSITORIES } from "./helpers/store";
+import { collectedStore, NOW, REPOSITORIES, sampleRecords } from "./helpers/store";
 
 const code = (expected: string) => (error: unknown) =>
   error instanceof BoardError && error.code === expected;
@@ -156,4 +156,28 @@ test("the state directory and default switches follow the environment", () => {
     for (const name of Object.keys(process.env)) if (!(name in saved)) delete process.env[name];
     Object.assign(process.env, saved);
   }
+});
+
+test("every contributor People lists can be selected for evidence, however long the email", async t => {
+  const email = `${"a".repeat(7000)}@example.invalid`;
+  const store = await collectedStore(t, {
+    collectGitHistory: async repository => ({
+      repository,
+      revision: "a".repeat(40),
+      ref: "refs/remotes/origin/main",
+      shallow: false,
+      partial: false,
+      complete: true,
+      linesComplete: true,
+      records: sampleRecords(repository.id, repository.id === REPOSITORIES[0].id ? 0 : 500, 2).map(
+        (record, index) => (index === 0 ? { ...record, email } : record),
+      ),
+      error: null,
+    }),
+  });
+  const board = store.open();
+  const long = store.people(board.boardId, board.snapshotId).people.find(p => p.identity === email);
+  assert.ok(long && long.id.length > 8192, "the fixture should produce a very long contributor id");
+  const evidence = store.evidence(board.boardId, board.snapshotId, { personId: long.id });
+  assert.ok(evidence.records.length > 0, "the listed contributor's evidence is returned");
 });

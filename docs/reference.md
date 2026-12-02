@@ -284,7 +284,7 @@ Host-controlled card headers may show a generic icon in place of BigBoard's.
 
 BigBoard keeps one SQLite file, `boards.sqlite`, in
 `$XDG_STATE_HOME/bigboard-mcp-app`, or `~/.local/state/bigboard-mcp-app` when
-that variable is unset. The directory is created readable only by you. The
+that variable is unset or not an absolute path. The directory is created readable only by you. The
 directory name is kept from the earlier MCP plugin so that its saved sources,
 boards, and history carry over.
 
@@ -334,13 +334,13 @@ Run `bigboard doctor` first.
 
 ## Environment variables
 
-| Variable                  | Effect                                                                                                                         |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `BIGBOARD_STATE_DIR`      | Use this directory for the store. For isolated tests.                                                                          |
-| `BIGBOARD_FETCH=0`        | Never fetch.                                                                                                                   |
-| `BIGBOARD_AUTO_REFRESH=0` | Do not fetch or collect when a board opens.                                                                                    |
-| `BIGBOARD_COMMAND`        | Absolute path of a wrapper for `install` to register.                                                                          |
-| `BIGBOARD_CONFIG_ROOT`    | Directory holding the native app's `config.json` for import. Defaults to `$XDG_CONFIG_HOME/bigboard`, or `~/.config/bigboard`. |
+| Variable                  | Effect                                                                                                                                                              |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `BIGBOARD_STATE_DIR`      | Use this absolute directory for the store. For isolated tests. A relative path is ignored and the regular store is used.                                            |
+| `BIGBOARD_FETCH=0`        | Never fetch.                                                                                                                                                        |
+| `BIGBOARD_AUTO_REFRESH=0` | Do not fetch or collect when a board opens.                                                                                                                         |
+| `BIGBOARD_COMMAND`        | Absolute path of a wrapper for `install` to register. A relative path is ignored.                                                                                   |
+| `BIGBOARD_CONFIG_ROOT`    | Absolute directory holding the native app's `config.json` for import. A relative path is ignored. Defaults to `$XDG_CONFIG_HOME/bigboard`, or `~/.config/bigboard`. |
 
 Boards saved by the earliest plugin versions are upgraded on first read:
 they keep their IDs and period, and their repository filter resets to all.

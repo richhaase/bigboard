@@ -39,23 +39,6 @@ export function throwIfToolError(result: ToolResult): void {
   throw isBoardErrorCode(code) ? new BoardError(code, message) : new Error(message);
 }
 
-function isBoard(value: unknown): value is BoardSnapshot {
-  const board = value as BoardSnapshot | null | undefined;
-  return Boolean(
-    board &&
-      typeof board === "object" &&
-      typeof board.boardId === "string" &&
-      typeof board.revision === "number" &&
-      typeof board.snapshotId === "string" &&
-      Array.isArray(board.buckets) &&
-      board.query &&
-      board.scope &&
-      board.coverage &&
-      board.totals &&
-      board.configuration,
-  );
-}
-
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
@@ -85,9 +68,42 @@ export function isEvidence(value: unknown): value is EvidenceResult {
   return isObject(value) && isPage(value, "records", "totalRecords");
 }
 
+type HostBoard = Omit<BoardSnapshot, "highlights" | "contributors" | "repositories"> &
+  Partial<Pick<BoardSnapshot, "highlights" | "contributors" | "repositories">>;
+
+function isHostBoard(value: unknown): value is HostBoard {
+  const board = value as HostBoard | null | undefined;
+  return Boolean(
+    board &&
+      typeof board === "object" &&
+      typeof board.boardId === "string" &&
+      typeof board.revision === "number" &&
+      typeof board.snapshotId === "string" &&
+      Array.isArray(board.buckets) &&
+      board.query &&
+      board.scope &&
+      board.coverage &&
+      board.totals &&
+      board.configuration,
+  );
+}
+
+function completeBoard(board: HostBoard): BoardSnapshot {
+  const repositories = Array.isArray(board.repositories) ? board.repositories : [];
+  return {
+    ...board,
+    highlights: Array.isArray(board.highlights) ? board.highlights : [],
+    contributors: isObject(board.contributors) ? board.contributors : { total: 0, new: null },
+    repositories: repositories.map(total => ({
+      ...total,
+      series: Array.isArray(total.series) ? total.series : [],
+    })),
+  };
+}
+
 export function boardInResult(result: ToolResult): BoardSnapshot | undefined {
   if (result.isError) return undefined;
-  if (isBoard(result.structuredContent)) return result.structuredContent;
+  if (isHostBoard(result.structuredContent)) return completeBoard(result.structuredContent);
   for (const item of result.content ?? []) {
     if (
       item.type !== "text" ||
@@ -97,7 +113,7 @@ export function boardInResult(result: ToolResult): BoardSnapshot | undefined {
       continue;
     try {
       const parsed: unknown = JSON.parse(item.text);
-      if (isBoard(parsed)) return parsed;
+      if (isHostBoard(parsed)) return completeBoard(parsed);
     } catch {}
   }
   return undefined;

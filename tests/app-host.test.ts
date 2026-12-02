@@ -1195,15 +1195,19 @@ test("equal-timestamp progress cannot regress the repository count", async t => 
     message: "Delayed refresh progress.",
   };
   await first.sendSnapshot(workspace.snapshot(first.selectedContext().boardId));
+  await flushTasks();
+  assert.equal(processed(first.document), 2, "the delayed snapshot must not lower the count");
+  assert.ok(!refreshSection(first.document)?.textContent?.includes("Delayed refresh progress."));
   workspace.refresh = {
     ...current,
     updatedAt: new Date(Date.parse(current.updatedAt) + 1000).toISOString(),
     message: "Later refresh progress.",
   };
   await first.sendSnapshot(workspace.snapshot(first.selectedContext().boardId));
-  await waitFor(
-    () => Boolean(refreshSection(first.document)?.textContent?.includes("Later refresh progress.")),
-    "the later snapshot, delivered after the delayed one",
+  await flushTasks();
+  assert.ok(
+    refreshSection(first.document)?.textContent?.includes("Later refresh progress."),
+    "one flush is enough for the panel to process a delivered snapshot",
   );
   assert.equal(processed(first.document), 2);
   assert.ok(!refreshSection(first.document)?.textContent?.includes("Delayed refresh progress."));

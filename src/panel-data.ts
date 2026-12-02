@@ -101,7 +101,16 @@ export function embedPanelData(
 }
 
 function isCount(value: unknown): value is number | null {
-  return value === null || (typeof value === "number" && Number.isFinite(value));
+  return value === null || (Number.isSafeInteger(value) && (value as number) >= 0);
+}
+
+function isIdentity(value: unknown): value is [name: string, email: string] {
+  return (
+    Array.isArray(value) &&
+    value.length === 2 &&
+    typeof value[0] === "string" &&
+    typeof value[1] === "string"
+  );
 }
 
 export function toPanelWorkspace(workspace: {
@@ -156,12 +165,12 @@ export function parsePanelData(text: string | null | undefined): PanelWorkspace 
           records: git.records.map(
             ([sha, time, subject, person, additions, deletions]): ActivityRecord => {
               const repository = git.repository.id;
-              const identity = people[person];
+              const identity = Number.isSafeInteger(person) ? people[person] : undefined;
               if (
                 typeof sha !== "string" ||
                 typeof subject !== "string" ||
                 !Number.isFinite(time) ||
-                !Array.isArray(identity) ||
+                !isIdentity(identity) ||
                 !isCount(additions) ||
                 !isCount(deletions)
               )

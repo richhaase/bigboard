@@ -194,7 +194,8 @@ test("an unsaved local view never reuses a saved snapshot identity", async t => 
   assert.equal(changed.unsaved, true);
   assert.notEqual(changed.snapshotId, opened.snapshotId);
   assert.equal(
-    local.callTool("query_people", { board_id: opened.boardId, snapshot_id: "git:stale" }).isError,
+    local.callTool("query_people", { board_id: opened.boardId, snapshot_id: opened.snapshotId })
+      .isError,
     true,
   );
   assert.equal(

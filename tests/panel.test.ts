@@ -176,3 +176,39 @@ test("People lists contributors and opens a person's evidence", async t => {
   );
   assert.ok(container.querySelectorAll(".evidence-row").length > 0, "the person has commits");
 });
+
+test("Activity still renders a host board that omits optional sections", async t => {
+  const store = await collectedStore(t);
+  const full = store.open();
+  const { highlights: _h, contributors: _c, ...partial } = full;
+  const sparse = {
+    ...partial,
+    repositories: full.repositories.map(({ series: _s, ...total }) => total),
+  };
+  const { container, restore } = installDom();
+  const bridge = storeBridge(store, full);
+  const controller = new BoardController(
+    {
+      ...bridge,
+      async connect({ onResult }) {
+        queueMicrotask(() => onResult({ structuredContent: sparse }));
+      },
+    },
+    0,
+  );
+  const root = createRoot(container);
+  t.after(async () => {
+    await act(async () => root.unmount());
+    await controller.destroy();
+    restore();
+  });
+  await act(async () => {
+    root.render(createElement(BoardView, { controller }));
+    await controller.start();
+  });
+  await settle(() => controller.getState().phase === "ready", "the sparse board should open");
+  assert.equal(controller.getState().error, null);
+  assert.ok(label(container, "Activity totals"), "the totals still render");
+  assert.ok(label(container, "Repository totals"), "repositories render without series");
+  assert.equal(label(container, "Highlights"), null, "no highlights section without highlights");
+});
