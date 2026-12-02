@@ -9,6 +9,10 @@ import {
 import { DAY } from "../time";
 
 export const count = new Intl.NumberFormat("en-US");
+export function plural(value: number, noun: string, many = `${noun}s`): string {
+  return `${count.format(value)} ${value === 1 ? noun : many}`;
+}
+
 export const compact = new Intl.NumberFormat("en-US", {
   notation: "compact",
   maximumFractionDigits: 1,
@@ -107,7 +111,7 @@ export function columnName(
   metric: BoardMetric,
   label: (value: string) => string,
 ): string {
-  const commits = `${count.format(bucket.commits)} ${bucket.commits === 1 ? "commit" : "commits"}`;
+  const commits = plural(bucket.commits, "commit");
   const current =
     metric === "lines"
       ? `${count.format(bucket.additions)} lines added, ${count.format(bucket.deletions)} removed${bucket.unknownLineCommits ? ", a lower bound" : ""}, ${commits}`

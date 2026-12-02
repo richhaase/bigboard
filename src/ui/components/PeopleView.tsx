@@ -1,8 +1,8 @@
 import { dateLabel } from "../../calendar";
 import type { PersonSummary } from "../../shared";
-import { count } from "../format";
+import { count, plural } from "../format";
 import type { ViewProps } from "../view-model";
-import { Delta, Sparkline } from "./parts";
+import { Delta, Sparkline } from "./Parts";
 
 export function PeopleView(props: ViewProps) {
   const { controller, state, board } = props;
@@ -12,7 +12,7 @@ export function PeopleView(props: ViewProps) {
       <p className="inventory-count">
         {state.totalPeople}
         {historyComplete ? "" : "+"} {state.totalPeople === 1 ? "contributor" : "contributors"}
-        {board.contributors?.new ? ` · ${board.contributors.new} new this period` : ""}
+        {board.contributors.new ? ` · ${board.contributors.new} new this period` : ""}
       </p>
       <p className="view-instruction">
         Contributors are ranked by {byLines ? "lines added plus removed" : "commits"} in this
@@ -129,12 +129,10 @@ export function PersonRow(props: ViewProps & { person: PersonSummary; index: num
           <span className="additions">+{count.format(person.additions)}</span>{" "}
           <span className="deletions">−{count.format(person.deletions)}</span>
           {person.unknownLineCommits > 0 ? " known lines" : " lines"}
-          {byLines &&
-            ` · ${count.format(person.commits)} ${person.commits === 1 ? "commit" : "commits"}`}
+          {byLines && ` · ${plural(person.commits, "commit")}`}
         </span>
         <span>
-          {person.repositories.length}{" "}
-          {person.repositories.length === 1 ? "repository" : "repositories"}
+          {plural(person.repositories.length, "repository", "repositories")}
           {person.lastCommitAt ? ` · last ${dateLabel(person.lastCommitAt, timezone)}` : ""}
         </span>
       </span>

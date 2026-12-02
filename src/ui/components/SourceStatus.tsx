@@ -1,6 +1,6 @@
 import { type BoardSnapshot, type RefreshProgress, STALE_FETCH_DAYS } from "../../shared";
 import { ago } from "../../time";
-import { staleFetch, timeLabel } from "../format";
+import { plural, staleFetch, timeLabel } from "../format";
 
 export function RefreshStatus({
   progress,
@@ -166,7 +166,7 @@ export function Freshness({ board }: { board: BoardSnapshot }) {
             title={`${oldest.repository} was last fetched ${ago(oldest.fetchedAt)}`}
           >
             {stale
-              ? `${stale} ${stale === 1 ? "clone" : "clones"} not fetched in ${STALE_FETCH_DAYS}+ days`
+              ? `${plural(stale, "clone")} not fetched in ${STALE_FETCH_DAYS}+ days`
               : `clones fetched within ${ago(oldest.fetchedAt).replace(" ago", "")}`}
           </span>
         </>

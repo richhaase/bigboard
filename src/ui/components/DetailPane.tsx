@@ -1,7 +1,7 @@
 import { closeActivityEvidence, closePersonEvidence } from "../focus";
 import { timeLabel } from "../format";
 import type { ViewProps } from "../view-model";
-import { CommitRow, SelectionAction } from "./parts";
+import { CommitRow, SelectionAction } from "./Parts";
 
 export function DetailPane(props: ViewProps) {
   const { controller, state } = props;

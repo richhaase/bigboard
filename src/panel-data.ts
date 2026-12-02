@@ -1,4 +1,10 @@
-import { type ActivityRecord, commitUrl, type PanelWorkspace } from "./shared";
+import {
+  type ActivityRecord,
+  type CollectedWorkspace,
+  type ConfiguredRepository,
+  commitUrl,
+  type PanelWorkspace,
+} from "./shared";
 import { DAY } from "./time";
 
 export const PANEL_DATA_OPEN = '<script type="application/json" id="bigboard-data">';
@@ -94,6 +100,40 @@ export function embedPanelData(
   return end < 0 ? html : html.slice(0, start) + data + html.slice(end);
 }
 
+function isCount(value: unknown): value is number | null {
+  return value === null || (typeof value === "number" && Number.isFinite(value));
+}
+
+export function toPanelWorkspace(workspace: {
+  generation: number;
+  timezone?: string;
+  configuration: { revision: number; repositories: ConfiguredRepository[] };
+  collection: CollectedWorkspace | null;
+}): PanelWorkspace {
+  const { generation, timezone, configuration, collection } = workspace;
+  const withoutPath = ({ id, remote, defaultBranch }: ConfiguredRepository) => ({
+    id,
+    remote,
+    defaultBranch,
+  });
+  return {
+    generation,
+    timezone,
+    configuration: {
+      revision: configuration.revision,
+      repositories: configuration.repositories.map(withoutPath),
+    },
+    collection: collection && {
+      ...collection,
+      git: collection.git.map(git => ({
+        ...git,
+        repository: withoutPath(git.repository),
+        records: git.records.map(record => ({ ...record, files: [] })),
+      })),
+    },
+  };
+}
+
 export function parsePanelData(text: string | null | undefined): PanelWorkspace | null {
   if (!text) return null;
   try {
@@ -116,7 +156,17 @@ export function parsePanelData(text: string | null | undefined): PanelWorkspace 
           records: git.records.map(
             ([sha, time, subject, person, additions, deletions]): ActivityRecord => {
               const repository = git.repository.id;
-              const [contributor, email] = people[person];
+              const identity = people[person];
+              if (
+                typeof sha !== "string" ||
+                typeof subject !== "string" ||
+                !Number.isFinite(time) ||
+                !Array.isArray(identity) ||
+                !isCount(additions) ||
+                !isCount(deletions)
+              )
+                throw new Error("Unreadable packed record.");
+              const [contributor, email] = identity;
               return {
                 id: `${repository}@${sha}`,
                 repository,

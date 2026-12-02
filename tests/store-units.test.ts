@@ -4,13 +4,20 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
 import { BoardError } from "../src/errors";
+import {
+  embedPanelData,
+  PANEL_DATA_CLOSE,
+  PANEL_DATA_OPEN,
+  panelDataFromHtml,
+  parsePanelData,
+} from "../src/panel-data";
 import { Fetcher } from "../src/refresh/fetch";
 import { ProgressReporter } from "../src/refresh/progress";
 import type { ConfiguredRepository, RefreshProgress } from "../src/shared";
 import { Boards } from "../src/store/boards";
 import { StoreDatabase } from "../src/store/database";
 import { readBoard, readCollection, readConfiguration, readProgress } from "../src/store/schemas";
-import { NOW, REPOSITORIES, sampleRecords } from "./helpers/store";
+import { collectedStore, NOW, REPOSITORIES, sampleRecords } from "./helpers/store";
 
 const clock = { now: () => NOW };
 const code = (expected: string) => (error: unknown) =>
@@ -153,4 +160,17 @@ test("the progress reporter counts reused clones once and stops counting after i
     [2, 3, 3],
   );
   assert.equal(heard.at(-1)?.status, "complete");
+});
+
+test("embedded panel data with a malformed commit record is rejected as a whole", async t => {
+  const store = await collectedStore(t);
+  const page = embedPanelData(`${PANEL_DATA_OPEN}${PANEL_DATA_CLOSE}`, store.panelWorkspace());
+  const data = panelDataFromHtml(page);
+  assert.ok(data?.collection?.git[0].records.length, "well-formed data should unpack");
+  const raw = JSON.parse(page.slice(PANEL_DATA_OPEN.length, page.indexOf(PANEL_DATA_CLOSE)));
+  raw.collection.git[0].records[0][4] = "lots";
+  assert.equal(parsePanelData(JSON.stringify(raw)), null, "a non-numeric line count is refused");
+  raw.collection.git[0].records[0][4] = 1;
+  raw.collection.git[0].records[0][3] = 999;
+  assert.equal(parsePanelData(JSON.stringify(raw)), null, "an unknown person index is refused");
 });

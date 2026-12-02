@@ -1,4 +1,5 @@
 import { BoardError } from "./errors";
+import { toPanelWorkspace } from "./panel-data";
 import {
   projectAreas,
   projectDigest,
@@ -18,7 +19,6 @@ import type {
   BoardQuery,
   BoardSnapshot,
   BoardUnchanged,
-  ConfiguredRepository,
   DiscoveredRepository,
   EvidenceResult,
   EvidenceSelection,
@@ -94,28 +94,7 @@ export class BoardStore {
   }
 
   panelWorkspace(): PanelWorkspace {
-    const { generation, timezone, configuration, collection } = this.database.workspace();
-    const withoutPath = ({ id, remote, defaultBranch }: ConfiguredRepository) => ({
-      id,
-      remote,
-      defaultBranch,
-    });
-    return {
-      generation,
-      timezone,
-      configuration: {
-        revision: configuration.revision,
-        repositories: configuration.repositories.map(withoutPath),
-      },
-      collection: collection && {
-        ...collection,
-        git: collection.git.map(git => ({
-          ...git,
-          repository: withoutPath(git.repository),
-          records: git.records.map(record => ({ ...record, files: [] })),
-        })),
-      },
-    };
+    return toPanelWorkspace(this.database.workspace());
   }
 
   open(boardId?: string): BoardSnapshot {

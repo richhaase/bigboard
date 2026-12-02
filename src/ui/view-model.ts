@@ -40,14 +40,25 @@ export interface ViewProps extends ShellProps {
   board: BoardSnapshot;
 }
 
-function boardFacts(board: BoardSnapshot | null, byLines: boolean) {
+interface BoardFacts {
+  timezone: string;
+  hasSources: boolean;
+  hasCollection: boolean;
+  interval: BucketInterval;
+  repositoryTotals: RepositoryTotal[];
+  totalValue: number;
+  historyComplete: boolean;
+  refreshing: boolean;
+}
+
+function boardFacts(board: BoardSnapshot | null, byLines: boolean): BoardFacts {
   if (!board)
     return {
       timezone: "UTC",
       hasSources: false,
       hasCollection: false,
-      interval: "day" as BucketInterval,
-      repositoryTotals: [] as RepositoryTotal[],
+      interval: "day",
+      repositoryTotals: [],
       totalValue: 0,
       historyComplete: false,
       refreshing: false,

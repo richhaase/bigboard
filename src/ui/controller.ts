@@ -343,28 +343,22 @@ export class BoardController {
       return;
     this.boardReadSequence += 1;
     this.setState({
-      busy: true,
       sourceRefreshing: true,
       sourceRefreshPreviousId: this.state.snapshot?.refresh?.id ?? null,
-      error: null,
-      notice: null,
     });
-    try {
-      throwIfToolError(await this.bridge.callTool("refresh_sources", {}));
+    const reread = async () => {
       const snapshot = this.state.snapshot;
       if (snapshot) await this.readLatestBoard(snapshot.boardId);
-      this.setState({ notice: this.state.snapshot?.refresh ? null : "Sources refreshed." });
-    } catch (error) {
-      this.setState({ error: this.errorMessage(error) });
-      const snapshot = this.state.snapshot;
-      if (snapshot) {
-        try {
-          await this.readLatestBoard(snapshot.boardId);
-        } catch {}
-      }
-    } finally {
-      this.setState({ busy: false, sourceRefreshing: false });
-    }
+    };
+    await this.whileBusy(
+      async () => {
+        throwIfToolError(await this.bridge.callTool("refresh_sources", {}));
+        await reread();
+        this.setState({ notice: this.state.snapshot?.refresh ? null : "Sources refreshed." });
+      },
+      () => reread().catch(() => {}),
+    );
+    this.setState({ sourceRefreshing: false });
   }
 
   private async whileBusy(

@@ -8,8 +8,8 @@ import { ActivityChart } from "../src/ui/components/ActivityChart";
 import { AreaBreakdown, Highlights, RepositoryBreakdown } from "../src/ui/components/ActivityView";
 import { BoardHeader, Toolbar, ViewTabs } from "../src/ui/components/Chrome";
 import { DetailPane } from "../src/ui/components/DetailPane";
+import { CommitRow, Delta, SelectionAction, Sparkline } from "../src/ui/components/Parts";
 import { PeopleView } from "../src/ui/components/PeopleView";
-import { CommitRow, Delta, SelectionAction, Sparkline } from "../src/ui/components/parts";
 import { Freshness, RefreshStatus, SourceStatus } from "../src/ui/components/SourceStatus";
 import { BoardController, type BoardViewState } from "../src/ui/controller";
 import { describeView } from "../src/ui/view-model";
@@ -90,26 +90,38 @@ test("Activity, People, chrome and detail regions render from a collected board"
   assert.match(html(createElement(BoardHeader, shell)), /BigBoard/);
   assert.match(html(createElement(ViewTabs, shell)), /aria-pressed="true"/);
   assert.match(html(createElement(Toolbar, shell)), /Date range/);
-  const repositories = html(createElement(RepositoryBreakdown, shell));
+  const chosen: string[] = [];
+  const repositories = html(
+    createElement(RepositoryBreakdown, {
+      totals: board.repositories,
+      selected: "all",
+      heatMax: 1,
+      busy: false,
+      onChoose: repository => chosen.push(repository),
+    }),
+  );
   for (const repo of REPOSITORIES) assert.ok(repositories.includes(repo.id.split("/")[1]));
-  assert.match(html(createElement(Highlights, shell)), /Highlights/);
-  assert.equal(html(createElement(AreaBreakdown, props(board, { areas: [] }))), "");
-  const areas = html(
-    createElement(
-      AreaBreakdown,
-      props(board, {
-        areas: [
-          {
-            repository: REPOSITORIES[0].id,
-            area: "src/area-1",
-            commits: 3,
-            additions: 9,
-            deletions: 2,
-          },
-        ],
+  assert.match(
+    html(
+      createElement(Highlights, {
+        highlights: board.highlights,
+        busy: false,
+        label: value => value,
+        onShow: () => {},
       }),
     ),
+    /Highlights/,
   );
+  const area = {
+    repository: REPOSITORIES[0].id,
+    area: "src/area-1",
+    commits: 3,
+    additions: 9,
+    deletions: 2,
+  };
+  const areaProps = { sampled: false, allRepositories: true, areaMax: 3 };
+  assert.equal(html(createElement(AreaBreakdown, { ...areaProps, areas: [] })), "");
+  const areas = html(createElement(AreaBreakdown, { ...areaProps, areas: [area] }));
   assert.match(areas, /Most-changed areas/);
   assert.match(areas, /3 commits/);
   const chart = html(
