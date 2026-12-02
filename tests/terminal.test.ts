@@ -177,13 +177,13 @@ test("the summary lays out totals, a chart and aligned tables", () => {
       "  Mon Nov 16                                             0",
       "  Tue Nov 17  █████████████▍                             4",
       "",
-      "Repositories in example     commits  change  lines      contributors",
-      "  widget  ████████████████       20  ▲ 8     +12K −300  2 people",
-      "  other   ██████▍                 8  ±0      +400 −10   1 person",
+      "Repositories in example     commits  vs prev 7d  lines      contributors",
+      "  widget  ████████████████       20  ▲ 8         +12K −300  2 people",
+      "  other   ██████▍                 8  ±0          +400 −10   1 person",
       "",
-      "People                           commits  change  lines",
-      "  Ada          ████████████████       20  ▼ 5     +200 −20",
-      "  Grace (new)  ██████▍                 8  ▲ 8     +80 −8",
+      "People                           commits  vs prev 7d  lines",
+      "  Ada          ████████████████       20  ▼ 5         +200 −20",
+      "  Grace (new)  ██████▍                 8  ▲ 8         +80 −8",
       "  and 1 more contributor",
       "",
       "Most-changed areas                 commits  lines",
@@ -278,9 +278,9 @@ test("the people listing ranks contributors with bars by the chosen measure", ()
       "BigBoard  last 7 days · all repositories · people by commits",
       "Nov 11 – Nov 17 MST · collected 5m ago",
       "",
-      "Contributors                        commits  change  lines      repos",
-      "  1  Ada          ████████████████       20  ▼ 5     +200 −20   2 repos",
-      "  2  Grace (new)  ██████▍                 8  ▲ 8     +4,000 −0  1 repo",
+      "Contributors                        commits  vs prev 7d  lines      repos",
+      "  1  Ada          ████████████████       20  ▼ 5         +200 −20   2 repos",
+      "  2  Grace (new)  ██████▍                 8  ▲ 8         +4,000 −0  1 repo",
       "  and 3 more contributors",
     ].join("\n"),
   );
@@ -588,7 +588,7 @@ test("repositories keep their full names when they do not share an owner", () =>
   const text = renderSummary(mixed, plain);
   assert.match(
     text,
-    /\nRepositories {24}commits {2}change {2}lines {6}contributors\n {2}example\/widget {2}/,
+    /\nRepositories {24}commits {2}vs prev 7d {2}lines {6}contributors\n {2}example\/widget {2}/,
   );
   assert.match(text, /\n {2}sample\/other {4}/);
   const single = digest({
@@ -618,14 +618,15 @@ test("bars narrow before names are cut, and people who share a name show their a
     totalPeople: 3,
     nextCursor: null,
   };
-  const text = renderPeople(long, "commits", plain, long.scope.until);
+  const narrow = { ...plain, width: 84 };
+  const text = renderPeople(long, "commits", narrow, long.scope.until);
   const rows = text.split("\n").slice(4);
   assert.deepEqual(rows, [
-    "  1  A Contributor With A Long Name  ███       44  ▼ 15    +13.3K −2,041  1 repo",
-    "  2  Sam <sam@example.invalid>       ▍          5  ▼ 8     +50 −5         1 repo",
-    "  3  Sam <sam@other.invalid> (new)   ▏          2  ▲ 2     +20 −2         1 repo",
+    "  1  A Contributor With A Long Name  ███       44  ▼ 15        +13.3K −2,041  1 repo",
+    "  2  Sam <sam@example.invalid>       ▍          5  ▼ 8         +50 −5         1 repo",
+    "  3  Sam <sam@other.invalid> (new)   ▏          2  ▲ 2         +20 −2         1 repo",
   ]);
-  assert.ok(rows.every(row => visibleLength(row) <= plain.width));
+  assert.ok(rows.every(row => visibleLength(row) <= narrow.width));
   assert.doesNotMatch(text, /…/);
   const wide = renderPeople(long, "commits", { ...plain, width: 120 }, long.scope.until).split(
     "\n",

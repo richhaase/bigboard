@@ -605,7 +605,7 @@ test("terminal commands print the same results as the matching tools without sav
   assert.match(printed, /\n {2}2 commits/);
   assert.match(
     printed,
-    /\nRepositories {24}commits {2}change {2}lines {2}contributors\n {2}example\/widget {2}/,
+    /\nRepositories {24}commits {2}vs prev 14d {2}lines {2}contributors\n {2}example\/widget {2}/,
   );
   assert.notEqual(printed, `${summaryText}\n`);
   assert.deepEqual(
@@ -652,7 +652,7 @@ test("terminal commands print the same results as the matching tools without sav
   assert.deepEqual({ ...people, ...identity }, { ...expected, ...identity });
   assert.equal(people.people[0].commits, 2);
   assert.match(listing, /^BigBoard {2}last 7 days · all repositories · people by commits\n/);
-  assert.match(listing, /^ {2}1 {2}Contributor A {2}█+ {8}2 {2}±0 {6}\+2 −0 {2}2 repos$/m);
+  assert.match(listing, /^ {2}1 {2}Contributor A {2}█+ {8}2 {2}±0 +\+2 −0 {2}2 repos$/m);
 
   const missing = await cli("people", "--repo", "example/missing", "--json");
   assert.equal(missing.code, 1);
