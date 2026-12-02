@@ -36,7 +36,7 @@ import {
 import { MAX_DISCOVERY_ROOTS } from "./sources/git";
 
 const boardId = z.string().uuid();
-const ICONS = [{ src: BIGBOARD_ICON_DATA_URL, mimeType: "image/png", sizes: ["1254x1254"] }];
+const ICONS = [{ src: BIGBOARD_ICON_DATA_URL, mimeType: "image/png", sizes: ["256x256"] }];
 const annotations = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
 async function toolResult<T extends object>(
   operation: () => T | Promise<T>,
