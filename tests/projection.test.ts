@@ -163,7 +163,7 @@ test("every contributor People lists can be selected for evidence, however long 
   const store = await collectedStore(t, {
     collectGitHistory: async repository => ({
       repository,
-      revision: "a".repeat(40),
+      head: "a".repeat(40),
       ref: "refs/remotes/origin/main",
       shallow: false,
       partial: false,

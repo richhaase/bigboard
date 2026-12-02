@@ -467,7 +467,7 @@ export function renderPeople(
 
 function sourceState(screen: Screen, coverage: RepositoryCoverage | undefined): string {
   if (coverage?.fetchFailed) return paint(screen, "✗ fetch failed", "red");
-  if (!coverage?.revision) return paint(screen, "· not collected", "dim");
+  if (!coverage?.head) return paint(screen, "· not collected", "dim");
   if (!coverage.historyComplete) return paint(screen, "! history incomplete", "yellow");
   if (!coverage.linesComplete) return paint(screen, "! lines incomplete", "yellow");
   return paint(screen, "✓", "green");
@@ -528,7 +528,7 @@ export function renderSources(
     ),
   );
   const gaps = board.coverage.repositories.filter(
-    repo => repo.revision && repo.errors.length && !(repo.historyComplete && repo.linesComplete),
+    repo => repo.head && repo.errors.length && !(repo.historyComplete && repo.linesComplete),
   );
   if (gaps.length)
     out.push(

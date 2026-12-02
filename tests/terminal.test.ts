@@ -50,7 +50,7 @@ const scope = {
 function covered(repository: string, extra: Partial<RepositoryCoverage> = {}): RepositoryCoverage {
   return {
     repository,
-    revision: "a".repeat(40),
+    head: "a".repeat(40),
     ref: "refs/remotes/origin/main",
     shallow: false,
     partial: false,
@@ -321,7 +321,7 @@ test("the sources listing shows when each clone was fetched and what is wrong wi
           errors: ["Shallow clone."],
           fetchedAt: null,
         }),
-        covered("example/fourth", { revision: null, fetchedAt: null }),
+        covered("example/fourth", { head: null, fetchedAt: null }),
         covered("example/fifth", {
           linesComplete: false,
           errors: ["Some commit line evidence could not be collected within the scan limits."],

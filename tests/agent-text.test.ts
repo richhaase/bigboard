@@ -19,7 +19,7 @@ const period =
 function covered(repository: string, extra: Partial<RepositoryCoverage> = {}): RepositoryCoverage {
   return {
     repository,
-    revision: "a".repeat(40),
+    head: "a".repeat(40),
     ref: "refs/remotes/origin/main",
     shallow: false,
     partial: false,

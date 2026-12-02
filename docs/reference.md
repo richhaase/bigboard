@@ -342,5 +342,6 @@ Run `bigboard doctor` first.
 | `BIGBOARD_COMMAND`        | Absolute path of a wrapper for `install` to register. A relative path is ignored.                                                                                   |
 | `BIGBOARD_CONFIG_ROOT`    | Absolute directory holding the native app's `config.json` for import. A relative path is ignored. Defaults to `$XDG_CONFIG_HOME/bigboard`, or `~/.config/bigboard`. |
 
-Boards saved by the earliest plugin versions are upgraded on first read:
-they keep their IDs and period, and their repository filter resets to all.
+Boards saved by the earliest plugin versions are upgraded when a newer
+version first opens the store: they keep their IDs and period, and their
+repository filter resets to all.

@@ -67,11 +67,11 @@ async function collected(t: TestContext, timezone = "UTC") {
     now: () => NOW,
     timezone: () => timezone,
     fetchRepository: async () => true,
-    probeRepository: async () => ({ revision: "a".repeat(40), fetchedAt: null }),
+    probeRepository: async () => ({ head: "a".repeat(40), fetchedAt: null }),
     describeRepository: async path => repos.find(repo => repo.path === path)!,
     collectGitHistory: async repository => ({
       repository,
-      revision: "a".repeat(40),
+      head: "a".repeat(40),
       ref: "refs/remotes/origin/main",
       shallow: false,
       partial: false,

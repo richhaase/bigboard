@@ -9,10 +9,11 @@ import type {
   SourceConfiguration,
 } from "../shared";
 import { type Clock, SECOND } from "../time";
+import { migrateToVersion3 } from "./migrate";
 import { STORE_FILE, stateDirectory } from "./paths";
 import { readCollection, readConfiguration, readProgress } from "./schemas";
 
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 export const ABANDONED_RUN_AFTER = 180 * SECOND;
 const BUSY_TIMEOUT = 2 * SECOND;
 const CURRENT_RUN =
@@ -63,8 +64,8 @@ export class StoreDatabase {
             "store_version",
             `This BigBoard store uses schema ${version}, written by a newer BigBoard. This copy reads up to schema ${SCHEMA_VERSION}. Update this copy of BigBoard; the store was left unchanged.`,
           );
-        if (version < SCHEMA_VERSION) database.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
         this.createTables(database);
+        if (version < SCHEMA_VERSION) this.migrate(database);
       } catch (error) {
         database.close();
         throw error;
@@ -72,6 +73,21 @@ export class StoreDatabase {
       this.database = database;
     }
     return this.database;
+  }
+
+  private migrate(database: DatabaseSync): void {
+    database.exec("BEGIN IMMEDIATE");
+    try {
+      const version = userVersion(database);
+      if (version < 3) migrateToVersion3(database, this.deps.now());
+      if (version < SCHEMA_VERSION) database.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
+      database.exec("COMMIT");
+    } catch (error) {
+      try {
+        database.exec("ROLLBACK");
+      } catch {}
+      throw error;
+    }
   }
 
   private createTables(database: DatabaseSync): void {

@@ -97,7 +97,7 @@ export function projectCoverage(
       return {
         fetchedAt: null,
         repository: repo.id,
-        revision: null,
+        head: null,
         ref: trackingRef(repo),
         shallow: false,
         partial: false,
@@ -109,7 +109,7 @@ export function projectCoverage(
       fetchedAt: git.fetchedAt ?? null,
       ...(git.fetchFailed ? { fetchFailed: true } : {}),
       repository: repo.id,
-      revision: git.revision,
+      head: git.head,
       ref: git.ref,
       shallow: git.shallow,
       partial: git.partial,
@@ -498,10 +498,10 @@ export function projectSnapshot<Q extends ScopeQuery>(
       repositories: configuration.repositories.map(repo => repo.id),
       needsRefresh:
         !collection ||
-        collection.configRevision !== configuration.revision ||
+        collection.configurationRevision !== configuration.revision ||
         Boolean(historyStart && !workspace.trimmed),
     },
-    collectedAt: collection?.generatedAt ?? null,
+    collectedAt: collection?.collectedAt ?? null,
     interval,
     historyStart,
     buckets,

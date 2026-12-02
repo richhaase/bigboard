@@ -60,8 +60,8 @@ function fixtures() {
   const calls = { describe: 0, native: 0, git: 0, probe: 0, fetch: 0 };
   let onFetch: (id: string) => boolean = () => true;
   const broken = new Set<string>();
-  const tips = new Map<string, { revision: string | null; fetchedAt: string | null }>();
-  const tip = (id: string) => tips.get(id) ?? { revision: "a".repeat(40), fetchedAt: null };
+  const tips = new Map<string, { head: string | null; fetchedAt: string | null }>();
+  const tip = (id: string) => tips.get(id) ?? { head: "a".repeat(40), fetchedAt: null };
   let beforeGit: (() => Promise<void>) | undefined;
   const switches = { autoRefresh: true, fetch: true };
   const dependencies = {
@@ -86,7 +86,7 @@ function fixtures() {
       if (broken.has(repository.id))
         return {
           repository,
-          revision: null,
+          head: null,
           fetchedAt: null,
           ref: `refs/remotes/origin/${repository.defaultBranch}`,
           shallow: false,
@@ -100,7 +100,7 @@ function fixtures() {
       const selected = records.filter(record => record.repository === repository.id);
       return {
         repository,
-        revision: tip(repository.id).revision,
+        head: tip(repository.id).head,
         fetchedAt: tip(repository.id).fetchedAt,
         ref: `refs/remotes/origin/${repository.defaultBranch}`,
         shallow: false,
@@ -127,7 +127,7 @@ function fixtures() {
     calls,
     switches,
     setTip: (id: string, revision: string | null, fetchedAt: string | null = null) => {
-      tips.set(id, { revision, fetchedAt });
+      tips.set(id, { head: revision, fetchedAt });
     },
     onFetch: (value: (id: string) => boolean) => {
       onFetch = value;
@@ -407,8 +407,9 @@ test("cancelled refresh retains Git evidence and its snapshot", async t => {
 });
 
 test("old demo boards migrate to real source scope without recreating fixture evidence", async t => {
-  const { store, directory } = await installation(t);
+  const { store, directory, open } = await installation(t);
   const original = await store.open();
+  store.close();
   const database = new DatabaseSync(join(directory, "boards.sqlite"));
   try {
     const saved = {
@@ -421,10 +422,11 @@ test("old demo boards migrate to real source scope without recreating fixture ev
     database
       .prepare("UPDATE boards SET state=? WHERE id=?")
       .run(JSON.stringify(saved), original.boardId);
+    database.exec("PRAGMA user_version = 2");
   } finally {
     database.close();
   }
-  const migrated = await store.read(original.boardId);
+  const migrated = await open().read(original.boardId);
   assert.equal(migrated.revision, original.revision + 1);
   assert.equal(migrated.query.repository, "all");
   assert.equal(migrated.coverage.source, "git");
@@ -715,6 +717,7 @@ test("existing mixed collections expose their Git evidence with bounded file lis
     db.exec(
       "UPDATE refresh_progress SET state=json_set(state, '$.github', json_object('requests',1))",
     );
+    db.exec("PRAGMA user_version = 2");
   } finally {
     db.close();
   }
@@ -1318,10 +1321,10 @@ test("opening brings the collection up to date by collecting only clones whose t
   assert.notEqual(current.collectedAt, null);
   const coverage = new Map(current.coverage.repositories.map(repo => [repo.repository, repo]));
   assert.deepEqual(
-    [coverage.get("example/widget")?.revision, coverage.get("example/widget")?.fetchedAt],
+    [coverage.get("example/widget")?.head, coverage.get("example/widget")?.fetchedAt],
     ["b".repeat(40), "2026-11-17T11:00:00.000Z"],
   );
-  assert.equal(coverage.get("example/other")?.revision, "a".repeat(40));
+  assert.equal(coverage.get("example/other")?.head, "a".repeat(40));
   const totals = new Map((current.repositories ?? []).map(repo => [repo.repository, repo.commits]));
   assert.deepEqual([totals.get("example/widget"), totals.get("example/other")], [1, 7]);
   assert.equal(current.refresh?.status, "complete");
@@ -1412,7 +1415,7 @@ test("refresh fetches every clone first and names the ones it could not fetch, a
   assert.deepEqual(
     board.coverage.repositories.map(repo => [
       repo.repository,
-      repo.revision,
+      repo.head,
       repo.fetchFailed ?? false,
     ]),
     [
@@ -1477,7 +1480,7 @@ test("opening fetches clones not fetched recently, collects what the fetch broug
   assert.equal(data.calls.git, 3);
   const current = await store.read(board.boardId);
   assert.deepEqual(
-    current.coverage.repositories.map(repo => [repo.repository, repo.revision, repo.fetchedAt]),
+    current.coverage.repositories.map(repo => [repo.repository, repo.head, repo.fetchedAt]),
     [
       ["example/other", "b".repeat(40), "2026-11-17T12:00:00.000Z"],
       ["example/widget", "a".repeat(40), "2026-11-17T11:58:00.000Z"],
@@ -1672,7 +1675,7 @@ test("periods are calendar days in the machine's time zone and the last interval
   assert.equal((await invalid.read(week.boardId)).scope.timezone, "UTC");
 });
 
-test("a store written by the previous schema keeps its data and is stamped with the current one", async t => {
+test("a store written by an earlier schema keeps its data and is stamped with the current one", async t => {
   const { store, data, open, directory } = await installation(t);
   await store.configure({ importNative: true, expectedRevision: 0 });
   data.setTip("example/widget", "a".repeat(40), "2026-11-17T11:59:00.000Z");
@@ -1685,15 +1688,36 @@ test("a store written by the previous schema keeps its data and is stamped with 
   const configuration = JSON.parse(String(row.configuration));
   const collection = JSON.parse(String(row.collection));
   delete configuration.fetch;
-  for (const git of collection.git) delete git.fetchFailed;
+  const { configurationRevision, collectedAt, ...rest } = collection;
+  const earlier = {
+    ...rest,
+    configRevision: configurationRevision,
+    generatedAt: collectedAt,
+    git: collection.git.map(({ head, fetchFailed: _, ...git }: Record<string, unknown>) => ({
+      ...git,
+      revision: head,
+    })),
+  };
   database
     .prepare("UPDATE workspace SET configuration=?,collection=? WHERE id=1")
-    .run(JSON.stringify(configuration), JSON.stringify(collection));
+    .run(JSON.stringify(configuration), JSON.stringify(earlier));
+  database
+    .prepare(
+      "INSERT OR REPLACE INTO refresh_progress (slot,run_id,configuration_revision,verification,state) VALUES (1,'old',1,0,?)",
+    )
+    .run(JSON.stringify({ github: { completedRepositories: 0 } }));
   database.exec("PRAGMA user_version = 1");
   database.close();
 
   const upgraded = open();
   assert.equal(upgraded.schemaVersion(), SCHEMA_VERSION);
+  const migrated = new DatabaseSync(join(directory, "boards.sqlite"), { readOnly: true });
+  t.after(() => migrated.close());
+  assert.equal(
+    migrated.prepare("SELECT count(*) AS rows FROM refresh_progress").get()?.rows,
+    0,
+    "progress rows from an earlier schema are cleared",
+  );
   assert.equal("fetch" in upgraded.sources(), false);
   const read = await upgraded.read(board.boardId);
   assert.deepEqual(
@@ -1745,7 +1769,7 @@ test("unreadable collected history is named as such and rebuilt by a refresh", a
   for (const damage of [
     '{"id":1}',
     "not json",
-    '{"id":"c","configRevision":1,"generatedAt":"x","since":"x","until":"x","git":[{"records":[{}]}]}',
+    '{"id":"c","configurationRevision":1,"collectedAt":"x","since":"x","until":"x","git":[{"records":[{}]}]}',
   ]) {
     database.prepare("UPDATE workspace SET collection=? WHERE id=1").run(damage);
     const damaged = open();
