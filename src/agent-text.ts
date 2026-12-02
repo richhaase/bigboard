@@ -15,7 +15,13 @@ function scopeText(scope: BoardSnapshot["scope"]): string {
   return `${dateTimeLabel(scope.since, scope.timezone)} to ${dateTimeLabel(scope.until, scope.timezone)} ${zoneLabel(scope.until, scope.timezone)} (calendar days in ${scope.timezone})`;
 }
 function unfetchedText(repositories: BoardSnapshot["coverage"]["repositories"]): string {
-  const unfetched = repositories.filter(repo => repo.fetchFailed).map(repo => repo.repository);
+  const unfetched = repositories
+    .filter(repo => repo.fetchFailed)
+    .map(repo =>
+      repo.fetchError
+        ? `${repo.repository} (${repo.fetchError.replace(/\.$/, "")})`
+        : repo.repository,
+    );
   return unfetched.length
     ? ` Could not be fetched at the last refresh, so these show their last fetched history: ${unfetched.join(", ")}.`
     : "";

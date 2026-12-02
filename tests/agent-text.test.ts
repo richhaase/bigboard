@@ -158,7 +158,11 @@ test("the digest reads correctly with one of everything and names what is missin
       note: "Coverage is incomplete.",
       repositories: [
         covered("example/widget", { fetchedAt: "2026-11-16T09:00:00.000Z" }),
-        covered("example/other", { fetchedAt: "2026-11-10T09:00:00.000Z", fetchFailed: true }),
+        covered("example/other", {
+          fetchedAt: "2026-11-10T09:00:00.000Z",
+          fetchFailed: true,
+          fetchError: "Git did not finish in time.",
+        }),
       ],
     },
     highlights: [
@@ -216,7 +220,7 @@ test("the digest reads correctly with one of everything and names what is missin
       "Collected 2026-11-17T12:00:00.000Z. Coverage is incomplete.",
       "Totals: 5 non-merge commits (+2 vs 3 in the previous period), +10/-2 lines, 2 contributors, 2 active repositories.",
       "Oldest recorded fetch: example/other at 2026-11-10T09:00:00.000Z.",
-      "Could not be fetched at the last refresh, so these show their last fetched history: example/other.",
+      "Could not be fetched at the last refresh, so these show their last fetched history: example/other (Git did not finish in time).",
       "",
       "Highlights:",
       "- Busiest day starting Nov 16, 2026, 12:00 AM: 1 commit",

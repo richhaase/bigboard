@@ -315,7 +315,11 @@ test("the sources listing shows when each clone was fetched and what is wrong wi
       ...coverage,
       repositories: [
         covered("example/widget"),
-        covered("example/other", { fetchFailed: true, fetchedAt: "2026-11-10T11:00:00.000Z" }),
+        covered("example/other", {
+          fetchFailed: true,
+          fetchError: "Git reported: ERROR: Repository not found.",
+          fetchedAt: "2026-11-10T11:00:00.000Z",
+        }),
         covered("example/third", {
           historyComplete: false,
           errors: ["Shallow clone."],
@@ -342,6 +346,7 @@ test("the sources listing shows when each clone was fetched and what is wrong wi
       "  fourth  origin/main     no fetch recorded  · not collected       /srv/fourth",
       "  fifth   origin/main     fetched 1h ago     ! lines incomplete    /srv/fifth",
       "",
+      "✗ other: the last fetch failed. Git reported: ERROR: Repository not found.",
       "! third: Shallow clone.",
       "! fifth: Some commit line evidence could not be collected within the scan limits.",
     ].join("\n"),

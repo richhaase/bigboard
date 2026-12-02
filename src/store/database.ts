@@ -13,7 +13,7 @@ import { migrateToVersion3 } from "./migrate";
 import { STORE_FILE, stateDirectory } from "./paths";
 import { readCollection, readConfiguration, readProgress } from "./schemas";
 
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 export const ABANDONED_RUN_AFTER = 180 * SECOND;
 const BUSY_TIMEOUT = 2 * SECOND;
 const CURRENT_RUN =

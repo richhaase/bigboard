@@ -44,6 +44,7 @@ const collected = z.object({
   error: z.string().nullable(),
   fetchedAt: z.string().nullable().optional(),
   fetchFailed: z.boolean().optional(),
+  fetchError: z.string().optional(),
 });
 
 const collection = z.object({

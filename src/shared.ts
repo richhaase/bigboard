@@ -72,6 +72,7 @@ export interface GitCollectionResult {
   error: string | null;
   fetchedAt?: string | null;
   fetchFailed?: boolean;
+  fetchError?: string;
 }
 
 export function byCodeUnit(a: string, b: string): number {
@@ -145,6 +146,7 @@ export interface RepositoryCoverage {
   errors: string[];
   fetchedAt?: string | null;
   fetchFailed?: boolean;
+  fetchError?: string;
 }
 
 export interface ActivityBucket {

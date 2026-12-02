@@ -13,6 +13,7 @@ import {
   githubRepository,
   importNativeSources,
   probeRepository,
+  scrubGitMessage,
 } from "../src/sources/git";
 
 const exec = promisify(execFile);
@@ -403,7 +404,7 @@ test("fetching updates only the default branch's tracking ref and leaves the res
   const config = await readFile(join(repo.directory, ".git", "config"), "utf8");
   assert.deepEqual(await probeRepository(source), { head: first, fetchedAt: null });
 
-  assert.equal(await fetchRepository(source), true);
+  assert.equal(await fetchRepository(source), null);
   const probe = await probeRepository(source);
   assert.equal(probe.head, second);
   assert.ok(
@@ -419,10 +420,47 @@ test("fetching updates only the default branch's tracking ref and leaves the res
   assert.equal(await readFile(join(repo.directory, ".git", "config"), "utf8"), config);
 
   await upstream.git(["reset", "--quiet", "--hard", first]);
-  assert.equal(await fetchRepository(source), true);
+  assert.equal(await fetchRepository(source), null);
   assert.equal((await probeRepository(source)).head, first);
-  assert.equal(await fetchRepository({ ...source, id: "sample/elsewhere" }), false);
-  assert.equal(await fetchRepository({ ...source, defaultBranch: "side" }), false);
+  assert.match(
+    (await fetchRepository({ ...source, id: "sample/elsewhere" })) ?? "",
+    /GitHub identity changed/,
+  );
+  assert.match(
+    (await fetchRepository({ ...source, defaultBranch: "side" })) ?? "",
+    /default branch is unavailable or changed/,
+  );
+});
+
+test("a failed fetch reports what Git said, without local paths", async t => {
+  const { repo, home, source } = await fetchable(t);
+  const failing = join(home, "failing-ssh");
+  await writeFile(
+    failing,
+    `#!/bin/sh\necho "ERROR: ${repo.directory}/.git and ${home}/key were refused" >&2\nexit 128\n`,
+  );
+  await chmod(failing, 0o755);
+  process.env.GIT_SSH_COMMAND = failing;
+  const reason = (await fetchRepository(source)) ?? "";
+  assert.match(reason, /^Git reported: ERROR: .* were refused fatal: Could not read from remote/);
+  for (const path of [repo.directory, source.path, home])
+    assert.equal(reason.includes(path), false, `the reason "${reason}" must not name ${path}`);
+});
+
+test("Git messages lose control characters, local paths, and the generic access hint", () => {
+  assert.equal(
+    scrubGitMessage(
+      "remote: \u001b[31mdenied\u0007\nfatal: '/clones/widget' is not a repository\n\nPlease make sure you have the correct access rights\nand the repository exists.\n",
+      ["/clones/widget"],
+    ),
+    "remote: [31mdenied fatal: 'the clone' is not a repository",
+  );
+  assert.equal(
+    scrubGitMessage("fatal: cannot open /home/sample/.ssh/id", []),
+    "fatal: cannot open a local path",
+  );
+  assert.equal(scrubGitMessage("x".repeat(400), []).length, 300);
+  assert.equal(scrubGitMessage("\n\n", []), "");
 });
 
 test("a clone's own configuration and hooks cannot run commands or redirect the fetch", async t => {
@@ -448,18 +486,22 @@ test("a clone's own configuration and hooks cannot run commands or redirect the 
   ];
   for (const [key, value] of refused) {
     await repo.git(["config", key, value]);
-    assert.equal(await fetchRepository(source), false, key);
+    assert.match((await fetchRepository(source)) ?? "", /own Git configuration/, key);
     await repo.git(["config", "--unset", key]);
   }
   await writeFile(join(repo.directory, ".git", "extra"), `[core]\n\tsshCommand = ${intruder}\n`);
   await repo.git(["config", "include.path", "extra"]);
-  assert.equal(await fetchRepository(source), false, "included core.sshCommand");
+  assert.match(
+    (await fetchRepository(source)) ?? "",
+    /own Git configuration/,
+    "included core.sshCommand",
+  );
   await repo.git(["config", "--unset", "include.path"]);
   assert.equal((await probeRepository(source)).head, first);
   assert.equal(await ran(join(home, "transport.calls")), false);
 
   await repo.git(["remote", "set-url", "origin", "http://github.com/sample/source.git"]);
-  assert.equal(await fetchRepository(source), false, "plain http remote");
+  assert.match((await fetchRepository(source)) ?? "", /remote URL/, "plain http remote");
   await repo.git(["remote", "set-url", "origin", "git@github.com:sample/source.git"]);
   await mkdir(join(repo.directory, "planted"));
   await writeFile(
@@ -474,7 +516,7 @@ test("a clone's own configuration and hooks cannot run commands or redirect the 
   const other = await fixture(t);
   process.env.GIT_DIR = join(other.directory, ".git");
   assert.equal((await describeRepository(repo.directory)).path, source.path);
-  assert.equal(await fetchRepository(source), true);
+  assert.equal(await fetchRepository(source), null);
   delete process.env.GIT_DIR;
   assert.equal((await probeRepository(source)).head, second);
   assert.equal(await ran(join(home, "transport.calls")), true);

@@ -86,6 +86,21 @@ test("Activity, People, chrome and detail regions render from a collected board"
   const board = (await collectedStore(t)).open();
   const shell = props(board);
   assert.match(html(createElement(SourceStatus, { board, timezone: "UTC" })), /Collected/);
+  const [first, ...others] = board.coverage.repositories;
+  const unfetched = {
+    ...board,
+    coverage: {
+      ...board.coverage,
+      repositories: [
+        { ...first, fetchFailed: true, fetchError: "Git reported: ERROR: Repository not found." },
+        ...others,
+      ],
+    },
+  };
+  assert.match(
+    html(createElement(SourceStatus, { board: unfetched, timezone: "UTC" })),
+    /The last fetch failed\. Git reported: ERROR: Repository not found\./,
+  );
   assert.match(html(createElement(Freshness, { board })), /Collected/);
   assert.match(html(createElement(BoardHeader, shell)), /BigBoard/);
   assert.match(html(createElement(ViewTabs, shell)), /aria-pressed="true"/);

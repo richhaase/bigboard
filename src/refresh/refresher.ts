@@ -30,7 +30,7 @@ export type Probes = Map<string, Probe>;
 export interface OpenTimeCheck {
   probes: Probes;
   fetchAttempted: Set<string>;
-  fetchFailed: Set<string>;
+  fetchFailed: Map<string, string>;
 }
 
 export interface RefreshResult {
@@ -207,7 +207,7 @@ export class Refresher {
     configuration: SourceConfiguration,
     reporter: ProgressReporter,
     bounded: AbortSignal,
-  ): Promise<Set<string> | null> {
+  ): Promise<Map<string, string> | null> {
     if (!this.fetcher.enabled(configuration)) return null;
     reporter.say("Fetching default branches.");
     const { failed, skipped } = await this.fetcher.fetchAll(
@@ -216,7 +216,12 @@ export class Refresher {
     );
     bounded.throwIfAborted();
     reporter.say("Collecting Git history.");
-    return new Set([...failed, ...skipped]);
+    return new Map([
+      ...failed,
+      ...[...skipped].map(
+        id => [id, "The refresh ran out of time before this clone was fetched."] as const,
+      ),
+    ]);
   }
 
   private async gather(
@@ -225,7 +230,7 @@ export class Refresher {
     bounded: AbortSignal,
     window: { since: string; until: string },
     check: OpenTimeCheck | undefined,
-    unfetched: Set<string> | null,
+    unfetched: Map<string, string> | null,
   ): Promise<GitCollectionResult[]> {
     const probes = check?.probes;
     const prior = check ? this.database.workspace().collection : null;
@@ -233,14 +238,21 @@ export class Refresher {
       prior?.configurationRevision === configuration.revision
         ? prior.git.find(value => value.repository.id === id)
         : undefined;
-    const marked = ({ fetchFailed: _, ...result }: GitCollectionResult): GitCollectionResult => {
-      const id = result.repository.id;
-      const failed = unfetched
-        ? unfetched.has(id)
-        : check?.fetchAttempted.has(id)
-          ? check.fetchFailed.has(id)
-          : (priorResult(id)?.fetchFailed ?? false);
-      return failed ? { ...result, fetchFailed: true } : result;
+    const failure = (id: string): { failed: boolean; reason?: string } => {
+      if (unfetched) return { failed: unfetched.has(id), reason: unfetched.get(id) };
+      if (check?.fetchAttempted.has(id))
+        return { failed: check.fetchFailed.has(id), reason: check.fetchFailed.get(id) };
+      const before = priorResult(id);
+      return { failed: Boolean(before?.fetchFailed), reason: before?.fetchError };
+    };
+    const marked = ({
+      fetchFailed: _,
+      fetchError: __,
+      ...result
+    }: GitCollectionResult): GitCollectionResult => {
+      const { failed, reason } = failure(result.repository.id);
+      if (!failed) return result;
+      return { ...result, fetchFailed: true, ...(reason ? { fetchError: reason } : {}) };
     };
     const git: GitCollectionResult[] = [];
     const queue: ConfiguredRepository[] = [];

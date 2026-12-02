@@ -17,6 +17,8 @@ import { DAY } from "../src/time";
 import { NOW } from "./helpers/store";
 import { waitFor } from "./helpers/wait";
 
+const FETCH_REFUSED = "Git reported: fatal: Could not read from remote repository.";
+
 const repos: ConfiguredRepository[] = [
   { id: "example/widget", path: "/example/widget", remote: "origin", defaultBranch: "main" },
   { id: "example/other", path: "/example/other", remote: "origin", defaultBranch: "main" },
@@ -119,7 +121,7 @@ function fixtures() {
     },
     fetchRepository: async (repository: ConfiguredRepository) => {
       calls.fetch += 1;
-      return onFetch(repository.id);
+      return onFetch(repository.id) ? null : FETCH_REFUSED;
     },
   };
   return {
@@ -1417,10 +1419,11 @@ test("refresh fetches every clone first and names the ones it could not fetch, a
       repo.repository,
       repo.head,
       repo.fetchFailed ?? false,
+      repo.fetchError ?? null,
     ]),
     [
-      ["example/other", "a".repeat(40), true],
-      ["example/widget", "b".repeat(40), false],
+      ["example/other", "a".repeat(40), true, FETCH_REFUSED],
+      ["example/widget", "b".repeat(40), false, null],
     ],
   );
   assert.equal(board.coverage.complete, true);
@@ -1527,12 +1530,12 @@ test("opening does not mark clones it had no time to fetch, and a clone that can
     describeRepository: async (path: string) => all.find(repo => repo.path === path)!,
     fetchRepository: async (repository: ConfiguredRepository, signal?: AbortSignal) => {
       attempted.push(repository.id);
-      if (!hold) return true;
+      if (!hold) return null;
       await Promise.race([
         held,
         new Promise<void>(resolve => signal?.addEventListener("abort", () => resolve())),
       ]);
-      return false;
+      return "The fetch was stopped before it finished.";
     },
   });
   t.after(() => store.close());
@@ -1549,7 +1552,7 @@ test("opening does not mark clones it had no time to fetch, and a clone that can
         held,
         new Promise<void>(resolve => signal?.addEventListener("abort", () => resolve())),
       ]);
-      return false;
+      return "The fetch was stopped before it finished.";
     },
   });
   t.after(() => later.close());

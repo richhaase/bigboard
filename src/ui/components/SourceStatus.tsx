@@ -120,7 +120,11 @@ export function SourceStatus({ board, timezone }: { board: BoardSnapshot; timezo
                   Last fetch recorded {ago(source.fetchedAt)}
                 </p>
               )}
-              {source.fetchFailed && <p className="source-error">The last fetch failed</p>}
+              {source.fetchFailed && (
+                <p className="source-error">
+                  The last fetch failed.{source.fetchError ? ` ${source.fetchError}` : ""}
+                </p>
+              )}
               {source.errors.map(error => (
                 <p className="source-error" key={error}>
                   {error}
