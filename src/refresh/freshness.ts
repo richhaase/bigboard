@@ -1,19 +1,20 @@
-import type { Dependencies } from "../dependencies";
 import {
   AUTO_REFRESH_HOURS,
   type CollectedWorkspace,
   type ConfiguredRepository,
   FETCH_INTERVAL_MINUTES,
   OPEN_WAIT_SECONDS,
+  RETRY_AFTER_FAILURE_MINUTES,
   type RefreshProgress,
   type SourceConfiguration,
 } from "../shared";
+import type { Dependencies } from "../sources/dependencies";
 import type { StoreDatabase } from "../store/database";
 import { HOUR, MINUTE, SECOND } from "../time";
 import type { Fetcher } from "./fetch";
-import type { Probes, Refresher } from "./refresher";
+import type { OpenTimeCheck, Probes, Refresher } from "./refresher";
 
-const RETRY_AFTER_FAILURE = 10 * MINUTE;
+const RETRY_AFTER_FAILURE = RETRY_AFTER_FAILURE_MINUTES * MINUTE;
 const PROBE_TIMEOUT = 15 * SECOND;
 const OPEN_FETCH_TIMEOUT = 20 * SECOND;
 
@@ -34,26 +35,23 @@ export class Freshness {
       return false;
     }
     if (this.failedRecently(refresh)) return false;
-    const started = Date.now();
-    const remaining = () => Math.max(1, waitMilliseconds - (Date.now() - started));
-    let probes: Probes | undefined;
+    const deadline = Date.now() + waitMilliseconds;
+    const remaining = () => Math.max(1, deadline - Date.now());
+    let check: OpenTimeCheck | undefined;
     if (!this.refresher.running && refresh?.status !== "running") {
-      probes = await this.fetchDue(configuration, remaining);
-      if (!this.changed(configuration, collection, probes)) {
+      check = await this.fetchDue(configuration, remaining);
+      if (!this.changed(configuration, collection, check)) {
         this.refreshIfStale();
         return false;
       }
     }
     let timer: ReturnType<typeof setTimeout> | undefined;
     const waited = new Promise<boolean>(resolve => {
-      timer = setTimeout(
-        () => resolve(false),
-        Math.max(0, waitMilliseconds - (Date.now() - started)),
-      );
+      timer = setTimeout(() => resolve(false), remaining());
     });
     try {
       return await Promise.race([
-        (probes ? this.refresher.collectChanged(probes) : this.refresher.refresh()).then(
+        (check ? this.refresher.collectChanged(check) : this.refresher.refresh()).then(
           () => true,
           () => false,
         ),
@@ -104,9 +102,14 @@ export class Freshness {
   private async fetchDue(
     configuration: SourceConfiguration,
     remaining: () => number,
-  ): Promise<Probes> {
+  ): Promise<OpenTimeCheck> {
     const probes = await this.probe(configuration, remaining);
-    if (!this.fetcher.enabled(configuration)) return probes;
+    const unattempted = {
+      probes,
+      fetchAttempted: new Set<string>(),
+      fetchFailed: new Set<string>(),
+    };
+    if (!this.fetcher.enabled(configuration)) return unattempted;
     const now = this.deps.now().getTime();
     const last = (repo: ConfiguredRepository) =>
       Math.max(
@@ -116,23 +119,22 @@ export class Freshness {
     const due = configuration.repositories
       .filter(repo => now - last(repo) >= FETCH_INTERVAL_MINUTES * MINUTE)
       .sort((a, b) => last(a) - last(b));
-    if (!due.length) return probes;
+    if (!due.length) return unattempted;
     const { failed, skipped } = await this.fetcher.fetchAll(
       due,
       AbortSignal.timeout(Math.min(OPEN_FETCH_TIMEOUT, remaining())),
     );
-    const fetched = await this.probe(configuration, remaining);
-    for (const repo of due) {
-      const probe = fetched.get(repo.id);
-      if (probe && !skipped.has(repo.id)) probe.fetchFailed = failed.has(repo.id);
-    }
-    return fetched;
+    return {
+      probes: await this.probe(configuration, remaining),
+      fetchAttempted: new Set(due.map(repo => repo.id).filter(id => !skipped.has(id))),
+      fetchFailed: failed,
+    };
   }
 
   private changed(
     configuration: SourceConfiguration,
     collection: CollectedWorkspace,
-    probes: Probes,
+    { probes, fetchAttempted, fetchFailed }: OpenTimeCheck,
   ): boolean {
     return configuration.repositories.some(repo => {
       const collected = collection.git.find(value => value.repository.id === repo.id);
@@ -142,7 +144,7 @@ export class Freshness {
         !found ||
         (collected.revision !== null && collected.revision !== found.revision) ||
         (collected.fetchedAt ?? null) !== found.fetchedAt ||
-        (found.fetchFailed !== undefined && found.fetchFailed !== Boolean(collected.fetchFailed))
+        (fetchAttempted.has(repo.id) && fetchFailed.has(repo.id) !== Boolean(collected.fetchFailed))
       );
     });
   }

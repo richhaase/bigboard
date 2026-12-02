@@ -11,8 +11,10 @@ import type {
   FileChange,
   GitCollectionResult,
 } from "../shared";
-import { commitUrl, emptyCollection, MAX_EVIDENCE_FILES, trackingRef } from "../shared";
+import { commitUrl, MAX_EVIDENCE_FILES, trackingRef } from "../shared";
+import { absoluteEnvironmentPath, xdgDirectory } from "../store/paths";
 import { SECOND } from "../time";
+import { mapLimited } from "./pool";
 
 const MEGABYTE = 1024 * 1024;
 const MAX_COMMITS = 20_000;
@@ -24,7 +26,7 @@ const DISCOVERY_DEPTH = 4;
 const MAX_DISCOVERY_VISITS = 20_000;
 const MAX_DISCOVERY_CLONES = 2000;
 export const MAX_DISCOVERY_ROOTS = 20;
-const DESCRIBE_AT_ONCE = 4;
+export const DESCRIBE_AT_ONCE = 4;
 const MAX_NATIVE_SETTINGS = MEGABYTE;
 const MAX_NATIVE_SELECTION = 2000;
 const MAX_NATIVE_ROOTS = 100;
@@ -41,6 +43,23 @@ const SKIPPED = new Set([
   "DerivedData",
   "Library",
 ]);
+
+export function emptyCollection(
+  repository: ConfiguredRepository,
+  error: string | null,
+): GitCollectionResult {
+  return {
+    repository,
+    revision: null,
+    ref: trackingRef(repository),
+    shallow: false,
+    partial: false,
+    complete: false,
+    linesComplete: false,
+    records: [],
+    error,
+  };
+}
 
 function expandHome(path: string): string {
   return path === "~" ? homedir() : path.startsWith("~/") ? join(homedir(), path.slice(2)) : path;
@@ -307,18 +326,12 @@ async function describeClones(
   candidates: string[],
   signal?: AbortSignal,
 ): Promise<ConfiguredRepository[]> {
-  const found: ConfiguredRepository[] = [];
   const ordered = [...candidates].sort((a, b) => a.localeCompare(b, "en"));
-  for (let start = 0; start < ordered.length; start += DESCRIBE_AT_ONCE) {
+  const described = await mapLimited(ordered, DESCRIBE_AT_ONCE, path => {
     signal?.throwIfAborted();
-    const batch = await Promise.all(
-      ordered
-        .slice(start, start + DESCRIBE_AT_ONCE)
-        .map(path => describeRepository(path, signal).catch(() => null)),
-    );
-    for (const repo of batch) if (repo) found.push(repo);
-  }
-  return found;
+    return describeRepository(path, signal).catch(() => null);
+  });
+  return described.filter(repo => repo !== null);
 }
 
 export async function discoverRepositories(
@@ -341,12 +354,14 @@ export async function discoverRepositories(
   return uniqueById(clones.filter(repo => repo.defaultBranch));
 }
 
-async function readNativeConfig(): Promise<z.infer<typeof NATIVE_CONFIG>> {
-  const base =
-    process.env.XDG_CONFIG_HOME && isAbsolute(process.env.XDG_CONFIG_HOME)
-      ? process.env.XDG_CONFIG_HOME
-      : join(homedir(), ".config");
-  const configRoot = process.env.BIGBOARD_CONFIG_ROOT || join(base, "bigboard");
+export function nativeConfigRoot(): string {
+  return (
+    absoluteEnvironmentPath("BIGBOARD_CONFIG_ROOT") ??
+    join(xdgDirectory("XDG_CONFIG_HOME", ".config"), "bigboard")
+  );
+}
+
+async function readNativeConfig(configRoot: string): Promise<z.infer<typeof NATIVE_CONFIG>> {
   const content = await readFile(join(configRoot, "config.json"), "utf8").catch(() => {
     throw new BoardError(
       "native_settings_missing",
@@ -376,8 +391,11 @@ async function readNativeConfig(): Promise<z.infer<typeof NATIVE_CONFIG>> {
   return parsed.data;
 }
 
-export async function importNativeSources(signal?: AbortSignal): Promise<ConfiguredRepository[]> {
-  const config = await readNativeConfig();
+export async function importNativeSources(
+  signal?: AbortSignal,
+  configRoot = nativeConfigRoot(),
+): Promise<ConfiguredRepository[]> {
+  const config = await readNativeConfig(configRoot);
   const patterns = config.exclude ?? [];
   const selected = new Set(
     config.repositories.map(id => id.toLowerCase()).filter(id => !excluded(id, patterns)),

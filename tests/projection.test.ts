@@ -3,7 +3,6 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { withDefaults } from "../src/dependencies";
 import { BoardError } from "../src/errors";
 import {
   generationOfSnapshot,
@@ -14,6 +13,7 @@ import {
   snapshotIdFor,
 } from "../src/projection";
 import type { PanelWorkspace } from "../src/shared";
+import { withDefaults } from "../src/sources/dependencies";
 import { SourceSettings } from "../src/sources/settings";
 import { Boards } from "../src/store/boards";
 import { StoreDatabase } from "../src/store/database";
@@ -133,6 +133,13 @@ test("the state directory and default switches follow the environment", () => {
   try {
     process.env.BIGBOARD_STATE_DIR = "/tmp/bigboard-explicit";
     assert.equal(stateDirectory(), "/tmp/bigboard-explicit");
+    process.env.BIGBOARD_STATE_DIR = "relative/state";
+    process.env.XDG_STATE_HOME = "/tmp/xdg-state";
+    assert.equal(
+      stateDirectory(),
+      "/tmp/xdg-state/bigboard-mcp-app",
+      "a relative override is ignored",
+    );
     delete process.env.BIGBOARD_STATE_DIR;
     process.env.XDG_STATE_HOME = "/tmp/xdg-state";
     assert.equal(stateDirectory(), "/tmp/xdg-state/bigboard-mcp-app");

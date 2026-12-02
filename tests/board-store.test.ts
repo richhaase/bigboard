@@ -5,8 +5,8 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { type TestContext, test } from "node:test";
 import { digestText } from "../src/agent-text";
-import { BoardError, BoardStore, SCHEMA_VERSION } from "../src/board-store";
-import { describeError } from "../src/errors";
+import { BoardStore, SCHEMA_VERSION } from "../src/board-store";
+import { BoardError, describeError } from "../src/errors";
 import type {
   ActivityRecord,
   ConfiguredRepository,

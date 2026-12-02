@@ -1,4 +1,3 @@
-import { type Dependencies, withDefaults } from "./dependencies";
 import { BoardError } from "./errors";
 import {
   projectAreas,
@@ -30,12 +29,12 @@ import type {
   SourceConfiguration,
 } from "./shared";
 import { validateQuery } from "./shared";
+import { type Dependencies, withDefaults } from "./sources/dependencies";
 import { type SourceChanges, SourceSettings } from "./sources/settings";
 import { Boards, revisionConflict, type SavedBoard } from "./store/boards";
 import { StoreDatabase, type Workspace } from "./store/database";
 import { stateDirectory } from "./store/paths";
 
-export { BoardError } from "./errors";
 export type { RefreshResult } from "./refresh/refresher";
 export { SCHEMA_VERSION, storedSchemaVersion } from "./store/database";
 

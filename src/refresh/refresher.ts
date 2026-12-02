@@ -1,16 +1,17 @@
 import { randomUUID } from "node:crypto";
-import type { Dependencies } from "../dependencies";
 import { BoardError, describeError } from "../errors";
 import { projectCoverage } from "../projection";
 import {
   COLLECTION_DAYS,
   type CollectedWorkspace,
   type ConfiguredRepository,
-  emptyCollection,
   type GitCollectionResult,
   type RefreshProgress,
   type SourceConfiguration,
 } from "../shared";
+import type { Dependencies } from "../sources/dependencies";
+import { emptyCollection } from "../sources/git";
+import { mapLimited } from "../sources/pool";
 import type { StoreDatabase } from "../store/database";
 import { DAY, SECOND } from "../time";
 import type { Fetcher } from "./fetch";
@@ -23,10 +24,14 @@ const FOLLOW_INTERVAL = 200;
 const SUPERSEDED =
   "Source settings or collected data changed while refreshing. Read the board and refresh again if needed.";
 
-export type Probe = Awaited<ReturnType<Dependencies["probeRepository"]>> & {
-  fetchFailed?: boolean;
-};
+export type Probe = Awaited<ReturnType<Dependencies["probeRepository"]>>;
 export type Probes = Map<string, Probe>;
+
+export interface OpenTimeCheck {
+  probes: Probes;
+  fetchAttempted: Set<string>;
+  fetchFailed: Set<string>;
+}
 
 export interface RefreshResult {
   joined?: true;
@@ -92,14 +97,14 @@ export class Refresher {
     return this.start(signal, onProgress);
   }
 
-  collectChanged(probes: Probes): Promise<RefreshResult> {
-    return this.start(undefined, undefined, probes);
+  collectChanged(check: OpenTimeCheck): Promise<RefreshResult> {
+    return this.start(undefined, undefined, check);
   }
 
   private async start(
     signal?: AbortSignal,
     onProgress?: ProgressListener,
-    probes?: Probes,
+    check?: OpenTimeCheck,
   ): Promise<RefreshResult> {
     const revision = this.database.sources().revision;
     const active = this.run;
@@ -115,7 +120,7 @@ export class Refresher {
     const run: RefreshRun = {
       revision,
       listeners,
-      result: this.collect(listeners, signal, probes),
+      result: this.collect(listeners, signal, check),
     };
     this.run = run;
     try {
@@ -128,7 +133,7 @@ export class Refresher {
   private async collect(
     listeners: Set<ProgressListener>,
     signal?: AbortSignal,
-    probes?: Probes,
+    check?: OpenTimeCheck,
   ): Promise<RefreshResult> {
     const configuration = this.database.sources();
     if (!configuration.repositories.length)
@@ -163,13 +168,13 @@ export class Refresher {
     const bounded = signal ? AbortSignal.any([signal, limit]) : limit;
     reporter.announce();
     try {
-      const unfetched = probes ? null : await this.fetchFirst(configuration, reporter, bounded);
+      const unfetched = check ? null : await this.fetchFirst(configuration, reporter, bounded);
       const git = await this.gather(
         configuration,
         reporter,
         bounded,
         { since, until },
-        probes,
+        check,
         unfetched,
       );
       bounded.throwIfAborted();
@@ -219,10 +224,11 @@ export class Refresher {
     reporter: ProgressReporter,
     bounded: AbortSignal,
     window: { since: string; until: string },
-    probes: Probes | undefined,
+    check: OpenTimeCheck | undefined,
     unfetched: Set<string> | null,
   ): Promise<GitCollectionResult[]> {
-    const prior = probes ? this.database.workspace().collection : null;
+    const probes = check?.probes;
+    const prior = check ? this.database.workspace().collection : null;
     const priorResult = (id: string) =>
       prior?.configRevision === configuration.revision
         ? prior.git.find(value => value.repository.id === id)
@@ -231,7 +237,9 @@ export class Refresher {
       const id = result.repository.id;
       const failed = unfetched
         ? unfetched.has(id)
-        : (probes?.get(id)?.fetchFailed ?? priorResult(id)?.fetchFailed ?? false);
+        : check?.fetchAttempted.has(id)
+          ? check.fetchFailed.has(id)
+          : (priorResult(id)?.fetchFailed ?? false);
       return failed ? { ...result, fetchFailed: true } : result;
     };
     const git: GitCollectionResult[] = [];
@@ -252,27 +260,21 @@ export class Refresher {
       } else queue.push(repo);
     }
     reporter.reused(reused);
-    await Promise.all(
-      Array.from({ length: Math.min(COLLECTIONS_AT_ONCE, queue.length) }, async () => {
-        for (let repo = queue.shift(); repo; repo = queue.shift()) {
-          bounded.throwIfAborted();
-          const probe = probes?.get(repo.id);
-          try {
-            const result = await this.deps.collectGitHistory(repo, { ...window, signal: bounded });
-            git.push(
-              marked(
-                result.revision === null && probe
-                  ? { ...result, fetchedAt: probe.fetchedAt }
-                  : result,
-              ),
-            );
-          } catch {
-            git.push(marked(unreadable(repo)));
-          }
-          reporter.repositoryDone();
-        }
-      }),
-    );
+    const collected = await mapLimited(queue, COLLECTIONS_AT_ONCE, async repo => {
+      bounded.throwIfAborted();
+      const probe = probes?.get(repo.id);
+      try {
+        const result = await this.deps.collectGitHistory(repo, { ...window, signal: bounded });
+        return marked(
+          result.revision === null && probe ? { ...result, fetchedAt: probe.fetchedAt } : result,
+        );
+      } catch {
+        return marked(unreadable(repo));
+      } finally {
+        reporter.repositoryDone();
+      }
+    });
+    git.push(...collected);
     return git;
   }
 

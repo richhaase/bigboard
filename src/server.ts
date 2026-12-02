@@ -22,6 +22,7 @@ import {
   toPeoplePage,
   toQueryPatch,
 } from "./panel-protocol";
+import { progressSentence } from "./refresh/progress";
 import {
   APP_VERSION,
   AUTO_REFRESH_HOURS,
@@ -29,6 +30,7 @@ import {
   FETCH_INTERVAL_MINUTES,
   OPEN_WAIT_SECONDS,
   PERIOD_DAYS,
+  RETRY_AFTER_FAILURE_MINUTES,
   type RefreshProgress,
 } from "./shared";
 import { MAX_DISCOVERY_ROOTS } from "./sources/git";
@@ -73,7 +75,7 @@ function progressNotifier(extra: ToolExtra): (progress: RefreshProgress) => void
           progressToken,
           progress: completed,
           total: progress.git.totalRepositories,
-          message: `${progress.message} Git repositories checked ${completed}/${progress.git.totalRepositories}.`,
+          message: progressSentence(progress.message, completed, progress.git.totalRepositories),
         },
       })
       .catch(() => {});
@@ -112,7 +114,7 @@ function registerBoardTools(server: McpServer, store: BoardStore): void {
     "open_board",
     {
       title: "Open BigBoard",
-      description: `Open Activity or People for configured repositories. Omit board_id for an independent board or provide its exact ID to reopen it. Opening first fetches each clone's default branch from its remote, unless it was fetched in the last ${FETCH_INTERVAL_MINUTES} minutes or fetching is off, then collects the clones that changed, so the board opens current. This usually takes a few seconds and is limited to about ${OPEN_WAIT_SECONDS} seconds. It is skipped when the server runs with BIGBOARD_AUTO_REFRESH=0 and within ten minutes of a refresh that failed or was cancelled. Clones that cannot be fetched keep their last fetched history and are marked in the board's coverage. When nothing has been collected or the collection is over ${AUTO_REFRESH_HOURS} hours old, opening starts a background fetch and collection; read_board shows its progress.`,
+      description: `Open Activity or People for configured repositories. Omit board_id for an independent board or provide its exact ID to reopen it. Opening first fetches each clone's default branch from its remote, unless it was fetched in the last ${FETCH_INTERVAL_MINUTES} minutes or fetching is off, then collects the clones that changed, so the board opens current. This usually takes a few seconds and is limited to about ${OPEN_WAIT_SECONDS} seconds. It is skipped when the server runs with BIGBOARD_AUTO_REFRESH=0 and within ${RETRY_AFTER_FAILURE_MINUTES} minutes of a refresh that failed or was cancelled. Clones that cannot be fetched keep their last fetched history and are marked in the board's coverage. When nothing has been collected or the collection is over ${AUTO_REFRESH_HOURS} hours old, opening starts a background fetch and collection; read_board shows its progress.`,
       inputSchema: z.strictObject({
         board_id: boardId.optional(),
         view: z.enum(["activity", "people"]).optional(),

@@ -8,6 +8,7 @@ export const COLLECTION_DAYS = 180;
 export const AUTO_REFRESH_HOURS = 6;
 export const STALE_FETCH_DAYS = 7;
 export const FETCH_INTERVAL_MINUTES = 5;
+export const RETRY_AFTER_FAILURE_MINUTES = 10;
 export const OPEN_WAIT_SECONDS = 45;
 export type PeriodDays = (typeof PERIOD_DAYS)[number];
 export type BucketInterval = "hour" | "day" | "week";
@@ -85,23 +86,6 @@ export function trackingRef(
 
 export function commitUrl(repository: string, sha: string): string {
   return `https://github.com/${repository}/commit/${sha}`;
-}
-
-export function emptyCollection(
-  repository: ConfiguredRepository,
-  error: string | null,
-): GitCollectionResult {
-  return {
-    repository,
-    revision: null,
-    ref: trackingRef(repository),
-    shallow: false,
-    partial: false,
-    complete: false,
-    linesComplete: false,
-    records: [],
-    error,
-  };
 }
 
 export interface CollectedWorkspace {

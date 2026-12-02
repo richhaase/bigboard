@@ -1,4 +1,5 @@
 import { localMoment, zoneLabel } from "./calendar";
+import { progressSentence } from "./refresh/progress";
 import {
   type ActivityDigest,
   type BoardSnapshot,
@@ -25,7 +26,7 @@ export function boardText(board: BoardSnapshot): string {
     `${scopeText(board.scope)}. ${plural(board.totals.commits, "recorded non-merge commit")}. ` +
     `${plural(board.totals.unknownLineCommits, "commit has", "commits have")} unknown line counts. ${board.initialView ? `Opening ${board.initialView}. ` : ""}${board.coverage.note}` +
     (board.refresh
-      ? ` ${board.refresh.message} Git repositories checked ${board.refresh.git.completedRepositories}/${board.refresh.git.totalRepositories}.`
+      ? ` ${progressSentence(board.refresh.message, board.refresh.git.completedRepositories, board.refresh.git.totalRepositories)}`
       : "") +
     unfetchedText(board.coverage.repositories)
   );

@@ -1,5 +1,6 @@
-import type { Dependencies } from "../dependencies";
 import type { ConfiguredRepository, SourceConfiguration } from "../shared";
+import type { Dependencies } from "../sources/dependencies";
+import { mapLimited } from "../sources/pool";
 
 const FETCHES_AT_ONCE = 6;
 
@@ -26,19 +27,14 @@ export class Fetcher {
   async fetchAll(repositories: ConfiguredRepository[], signal: AbortSignal): Promise<FetchOutcome> {
     const failed = new Set<string>();
     const skipped = new Set<string>();
-    const queue = [...repositories];
-    await Promise.all(
-      Array.from({ length: Math.min(FETCHES_AT_ONCE, queue.length) }, async () => {
-        for (let repo = queue.shift(); repo; repo = queue.shift()) {
-          if (signal.aborted) {
-            skipped.add(repo.id);
-            continue;
-          }
-          this.attempts.set(repo.id, this.deps.now().getTime());
-          if (!(await this.deps.fetchRepository(repo, signal))) failed.add(repo.id);
-        }
-      }),
-    );
+    await mapLimited(repositories, FETCHES_AT_ONCE, async repo => {
+      if (signal.aborted) {
+        skipped.add(repo.id);
+        return;
+      }
+      this.attempts.set(repo.id, this.deps.now().getTime());
+      if (!(await this.deps.fetchRepository(repo, signal))) failed.add(repo.id);
+    });
     return { failed, skipped };
   }
 }

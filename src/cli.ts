@@ -2,6 +2,7 @@ import { parseArgs } from "node:util";
 import { BoardStore } from "./board-store";
 import { describeError } from "./errors";
 import { doctor, install } from "./install";
+import { progressSentence } from "./refresh/progress";
 import {
   renderDoctor,
   renderError,
@@ -60,8 +61,7 @@ function reportProgress(json: boolean) {
       checked = Math.max(checked, completed);
       message = text;
       if (live) process.stderr.write(`\r${renderProgress(checked, total, text, screen)}\u001b[K`);
-      else if (advanced)
-        process.stderr.write(`${text} Git repositories checked ${checked}/${total}.\n`);
+      else if (advanced) process.stderr.write(`${progressSentence(text, checked, total)}\n`);
     },
     done() {
       if (live && checked >= 0) process.stderr.write("\r\u001b[K");

@@ -3,11 +3,18 @@ import { isAbsolute, join } from "node:path";
 
 export const STORE_FILE = "boards.sqlite";
 
+export function absoluteEnvironmentPath(name: string): string | undefined {
+  const value = process.env[name];
+  return value && isAbsolute(value) ? value : undefined;
+}
+
+export function xdgDirectory(variable: string, ...fallback: string[]): string {
+  return absoluteEnvironmentPath(variable) ?? join(homedir(), ...fallback);
+}
+
 export function stateDirectory(): string {
-  const configuredBase = process.env.XDG_STATE_HOME;
-  const base =
-    configuredBase && isAbsolute(configuredBase)
-      ? configuredBase
-      : join(homedir(), ".local", "state");
-  return process.env.BIGBOARD_STATE_DIR || join(base, "bigboard-mcp-app");
+  return (
+    absoluteEnvironmentPath("BIGBOARD_STATE_DIR") ??
+    join(xdgDirectory("XDG_STATE_HOME", ".local", "state"), "bigboard-mcp-app")
+  );
 }
