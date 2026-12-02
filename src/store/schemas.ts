@@ -1,6 +1,8 @@
 import { z } from "zod";
+import type { CollectedWorkspace } from "../core/collection";
 import { BoardError } from "../core/errors";
-import type { CollectedWorkspace, RefreshProgress, SourceConfiguration } from "../core/shared";
+import type { RefreshProgress } from "../core/refresh";
+import type { SourceConfiguration } from "../core/sources";
 
 const repository = z.object({
   id: z.string(),

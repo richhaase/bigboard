@@ -5,7 +5,7 @@ import type {
   BoardSnapshot,
   PersonSummary,
   RepositoryCoverage,
-} from "../src/core/shared";
+} from "../src/core/board";
 import { boardText, digestText } from "../src/mcp/agent-text";
 
 const scope = {

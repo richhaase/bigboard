@@ -1,11 +1,7 @@
+import type { ActivityBucket, BoardHighlight } from "../core/board";
 import { dateLabel } from "../core/calendar";
-import {
-  type ActivityBucket,
-  type BoardHighlight,
-  type BoardMetric,
-  type BucketInterval,
-  STALE_FETCH_DAYS,
-} from "../core/shared";
+import type { BoardMetric, BucketInterval } from "../core/query";
+import { STALE_FETCH_DAYS } from "../core/refresh";
 import { DAY } from "../core/time";
 
 export const count = new Intl.NumberFormat("en-US");

@@ -1,16 +1,14 @@
-import { BoardError } from "../core/errors";
 import type {
-  ActivityRecord,
   AreaTotal,
   BoardHighlight,
-  BoardMetric,
-  BoardQuery,
   BoardSnapshot,
-  BoardViewMode,
   PersonSummary,
   SelectionContext,
-} from "../core/shared";
-import { OPEN_WAIT_SECONDS } from "../core/shared";
+} from "../core/board";
+import type { ActivityRecord } from "../core/collection";
+import { BoardError } from "../core/errors";
+import type { BoardMetric, BoardQuery, BoardViewMode } from "../core/query";
+import { OPEN_WAIT_SECONDS } from "../core/refresh";
 import { SECOND } from "../core/time";
 import {
   type BoardBridge,
@@ -64,6 +62,19 @@ function mergeById<T extends { id: string }>(existing: T[], incoming: T[], appen
   return [...new Map(rows.map(row => [row.id, row])).values()];
 }
 
+class Latest {
+  private issued = 0;
+
+  begin(): () => boolean {
+    const mine = ++this.issued;
+    return () => mine === this.issued;
+  }
+
+  cancel(): void {
+    this.issued += 1;
+  }
+}
+
 export function selectionContext(
   snapshot: BoardSnapshot,
   bucketStart: string | null,
@@ -113,16 +124,14 @@ export class BoardController {
     notice: null,
   };
   private listeners = new Set<() => void>();
-  private connected = false;
-  private viewReady = false;
+  private lifecycle: "idle" | "connected" | "ready" | "closed" = "idle";
   private viewChosen = false;
-  private destroyed = false;
   private syncing = false;
-  private boardReadSequence = 0;
-  private evidenceSequence = 0;
-  private peopleSequence = 0;
-  private areasSequence = 0;
-  private contextSequence = 0;
+  private boardReads = new Latest();
+  private evidenceLoads = new Latest();
+  private peopleLoads = new Latest();
+  private areasLoads = new Latest();
+  private contextShares = new Latest();
   private contextQueue: Promise<void> = Promise.resolve();
   private poll: ReturnType<typeof setInterval> | null = null;
   private openingTimer: ReturnType<typeof setTimeout> | null = null;
@@ -141,14 +150,22 @@ export class BoardController {
     return () => this.listeners.delete(listener);
   };
 
+  private get connected(): boolean {
+    return this.lifecycle === "connected" || this.lifecycle === "ready";
+  }
+
+  private get closed(): boolean {
+    return this.lifecycle === "closed";
+  }
+
   private setState(patch: Partial<BoardViewState>): void {
-    if (this.destroyed) return;
+    if (this.closed) return;
     this.state = { ...this.state, ...patch };
     for (const listener of this.listeners) listener();
   }
 
   private clearEvidence(patch: Partial<BoardViewState> = {}): void {
-    this.evidenceSequence += 1;
+    this.evidenceLoads.cancel();
     this.setState({
       records: [],
       totalRecords: 0,
@@ -159,7 +176,7 @@ export class BoardController {
   }
 
   private clearPeople(): void {
-    this.peopleSequence += 1;
+    this.peopleLoads.cancel();
     this.setState({
       people: [],
       totalPeople: 0,
@@ -206,15 +223,15 @@ export class BoardController {
         },
         onLocalMode: () => this.setState({ local: true, error: null }),
       });
-      if (this.destroyed) return;
-      this.connected = true;
+      if (this.closed) return;
+      this.lifecycle = "connected";
       if (this.state.snapshot) {
         await this.reloadBoard();
-        if (this.destroyed) return;
-        this.viewReady = true;
+        if (this.closed) return;
+        this.lifecycle = "ready";
         void this.activateView();
       } else {
-        this.viewReady = true;
+        this.lifecycle = "ready";
         this.setState({ phase: "waiting" });
         this.openingTimer = setTimeout(() => {
           if (!this.state.snapshot) this.setState({ phase: "overdue" });
@@ -234,7 +251,7 @@ export class BoardController {
   }
 
   acceptSnapshot(snapshot: BoardSnapshot): void {
-    if (this.destroyed) return;
+    if (this.closed) return;
     const previous = this.state.snapshot;
     if (
       previous &&
@@ -270,7 +287,7 @@ export class BoardController {
       ? this.state.selectedBucket
       : null;
     this.clearPeople();
-    this.areasSequence += 1;
+    this.areasLoads.cancel();
     this.clearEvidence({
       snapshot,
       view,
@@ -286,13 +303,13 @@ export class BoardController {
   }
 
   private async activateView(): Promise<void> {
-    if (!this.connected || !this.viewReady || this.destroyed) return;
+    if (this.lifecycle !== "ready") return;
     await Promise.all([this.loadView(), this.shareSelection()]);
   }
 
   async reloadBoard(knownSnapshotId?: string): Promise<void> {
     const snapshot = this.state.snapshot;
-    if (!this.connected || !snapshot || this.syncing || this.destroyed) return;
+    if (!this.connected || !snapshot || this.syncing) return;
     this.syncing = true;
     try {
       await this.readLatestBoard(snapshot.boardId, knownSnapshotId);
@@ -311,13 +328,13 @@ export class BoardController {
   }
 
   private async readLatestBoard(boardId: string, knownSnapshotId?: string): Promise<void> {
-    const sequence = ++this.boardReadSequence;
+    const latest = this.boardReads.begin();
     try {
       const result = await this.bridge.callTool("read_board", {
         board_id: boardId,
         ...(knownSnapshotId ? { known_snapshot_id: knownSnapshotId } : {}),
       });
-      if (sequence !== this.boardReadSequence || this.destroyed) return;
+      if (!latest() || this.closed) return;
       const current = this.state.snapshot;
       if (knownSnapshotId && knownSnapshotId !== current?.snapshotId) return;
       const update = result.structuredContent;
@@ -329,19 +346,14 @@ export class BoardController {
         this.acceptSnapshot(snapshotFromResult(result));
       }
     } catch (error) {
-      if (sequence === this.boardReadSequence && !this.destroyed) throw error;
+      if (latest() && !this.closed) throw error;
     }
   }
 
   async refreshSources(): Promise<void> {
-    if (
-      !this.connected ||
-      this.state.busy ||
-      this.destroyed ||
-      this.state.snapshot?.refresh?.status === "running"
-    )
+    if (!this.connected || this.state.busy || this.state.snapshot?.refresh?.status === "running")
       return;
-    this.boardReadSequence += 1;
+    this.boardReads.cancel();
     this.setState({
       sourceRefreshing: true,
       sourceRefreshPreviousId: this.state.snapshot?.refresh?.id ?? null,
@@ -443,7 +455,7 @@ export class BoardController {
   }
 
   async setMetric(metric: BoardMetric): Promise<void> {
-    if (this.destroyed || metric === this.state.metric) return;
+    if (this.closed || metric === this.state.metric) return;
     if (this.state.view === "people") {
       this.clearPeople();
       this.clearEvidence({ metric, ...SELECTION_RESET });
@@ -455,7 +467,7 @@ export class BoardController {
   }
 
   async setView(view: BoardViewMode): Promise<void> {
-    if (this.destroyed) return;
+    if (this.closed) return;
     this.viewChosen = true;
     if (view === this.state.view) return;
     this.clearPeople();
@@ -504,18 +516,17 @@ export class BoardController {
       this.state.areas.length ||
       !snapshot ||
       !this.connected ||
-      this.destroyed ||
       !snapshot.collectedAt ||
       !snapshot.totals.commits
     )
       return;
-    const sequence = ++this.areasSequence;
+    const latest = this.areasLoads.begin();
     try {
       const result = await this.bridge.callTool("query_areas", {
         board_id: snapshot.boardId,
         snapshot_id: snapshot.snapshotId,
       });
-      if (sequence !== this.areasSequence || this.destroyed || result.isError) return;
+      if (!latest() || this.closed || result.isError) return;
       const areas = result.structuredContent;
       if (isAreas(areas) && areas.snapshotId === snapshot.snapshotId)
         this.setState({ areas: areas.areas, areasSampled: areas.sampled === true });
@@ -528,14 +539,13 @@ export class BoardController {
       this.state.view !== "people" ||
       !snapshot ||
       !this.connected ||
-      this.destroyed ||
       !snapshot.collectedAt ||
       !snapshot.configuration.repositories.length
     )
       return;
     const cursor = append ? this.state.peopleNextCursor : null;
     const metric = this.state.metric;
-    const sequence = ++this.peopleSequence;
+    const latest = this.peopleLoads.begin();
     this.setState({ peopleLoading: true });
     try {
       const result = await this.bridge.callTool("query_people", {
@@ -544,7 +554,7 @@ export class BoardController {
         ...(cursor ? { cursor } : {}),
         ...(metric === "lines" ? { sort: "lines" } : {}),
       });
-      if (sequence !== this.peopleSequence || this.destroyed) return;
+      if (!latest() || this.closed) return;
       throwIfToolError(result);
       const people = result.structuredContent;
       if (!isPeople(people) || people.snapshotId !== snapshot.snapshotId)
@@ -558,8 +568,7 @@ export class BoardController {
       });
       if (first && people.people.length) void this.shareSelection();
     } catch (error) {
-      if (sequence === this.peopleSequence)
-        this.setState({ error: this.errorMessage(error), peopleLoading: false });
+      if (latest()) this.setState({ error: this.errorMessage(error), peopleLoading: false });
     }
   }
 
@@ -571,14 +580,13 @@ export class BoardController {
     if (
       !snapshot ||
       !this.connected ||
-      this.destroyed ||
       !snapshot.collectedAt ||
       !snapshot.configuration.repositories.length ||
       (!bucketStart && !personId)
     )
       return;
     const cursor = append ? this.state.evidenceNextCursor : null;
-    const sequence = ++this.evidenceSequence;
+    const latest = this.evidenceLoads.begin();
     this.setState({ evidenceLoading: true });
     try {
       const result = await this.bridge.callTool("query_evidence", {
@@ -588,7 +596,7 @@ export class BoardController {
         ...(personId ? { person_id: personId } : {}),
         ...(cursor ? { cursor } : {}),
       });
-      if (sequence !== this.evidenceSequence || this.destroyed) return;
+      if (!latest() || this.closed) return;
       throwIfToolError(result);
       const evidence = result.structuredContent;
       if (
@@ -606,25 +614,23 @@ export class BoardController {
         evidenceLoading: false,
       });
     } catch (error) {
-      if (sequence === this.evidenceSequence)
-        this.setState({ error: this.errorMessage(error), evidenceLoading: false });
+      if (latest()) this.setState({ error: this.errorMessage(error), evidenceLoading: false });
     }
   }
 
   private shareSelection(): Promise<void> {
     const context = this.context();
     if (!context || !this.connected) return Promise.resolve();
-    const sequence = ++this.contextSequence;
+    const latest = this.contextShares.begin();
     this.contextQueue = this.contextQueue
       .catch(() => {})
       .then(async () => {
-        if (this.destroyed || sequence !== this.contextSequence) return;
+        if (this.closed || !latest()) return;
         try {
           await this.bridge.updateContext(context);
-          if (sequence === this.contextSequence)
-            this.setState({ contextReady: true, contextFailed: false });
+          if (latest()) this.setState({ contextReady: true, contextFailed: false });
         } catch {
-          if (sequence === this.contextSequence)
+          if (latest())
             this.setState({
               contextReady: false,
               contextFailed: true,
@@ -660,14 +666,15 @@ export class BoardController {
   }
 
   async destroy(closeBridge = true): Promise<void> {
-    this.destroyed = true;
-    this.connected = false;
-    this.viewReady = false;
-    this.boardReadSequence += 1;
-    this.evidenceSequence += 1;
-    this.peopleSequence += 1;
-    this.areasSequence += 1;
-    this.contextSequence += 1;
+    this.lifecycle = "closed";
+    for (const requests of [
+      this.boardReads,
+      this.evidenceLoads,
+      this.peopleLoads,
+      this.areasLoads,
+      this.contextShares,
+    ])
+      requests.cancel();
     if (this.poll) clearInterval(this.poll);
     if (this.openingTimer) clearTimeout(this.openingTimer);
     this.listeners.clear();

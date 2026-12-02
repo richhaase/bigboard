@@ -1,12 +1,7 @@
+import type { ActivityDigest, BoardSnapshot, EvidenceResult, PeopleResult } from "../core/board";
 import { dateTimeLabel, zoneLabel } from "../core/calendar";
-import {
-  type ActivityDigest,
-  type BoardSnapshot,
-  type EvidenceResult,
-  MAX_EVIDENCE_FILES,
-  type PeopleResult,
-} from "../core/shared";
-import { progressSentence } from "../refresh/progress";
+import { MAX_EVIDENCE_FILES } from "../core/collection";
+import { progressSentence } from "../core/refresh";
 
 function plural(value: number, noun: string, many = `${noun}s`): string {
   return `${value} ${value === 1 ? noun : many}`;

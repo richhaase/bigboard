@@ -13,6 +13,7 @@ import type {
 import { z } from "zod";
 import type { BoardStore } from "../board-store";
 import { BIGBOARD_ICON_DATA_URL } from "../core/branding";
+import { COLLECTION_DAYS } from "../core/collection";
 import { errorResult } from "../core/errors";
 import { embedPanelData } from "../core/panel-data";
 import {
@@ -21,18 +22,17 @@ import {
   toPeoplePage,
   toQueryPatch,
 } from "../core/panel-protocol";
+import { PERIOD_DAYS } from "../core/query";
 import {
-  APP_VERSION,
   AUTO_REFRESH_HOURS,
-  COLLECTION_DAYS,
   FETCH_INTERVAL_MINUTES,
   OPEN_WAIT_SECONDS,
-  PERIOD_DAYS,
+  progressSentence,
   RETRY_AFTER_FAILURE_MINUTES,
   type RefreshProgress,
-} from "../core/shared";
-import { progressSentence } from "../refresh/progress";
-import { MAX_DISCOVERY_ROOTS } from "../sources/git";
+} from "../core/refresh";
+import { MAX_DISCOVERY_ROOTS } from "../core/sources";
+import { APP_VERSION } from "../core/version";
 import { boardText, digestText, evidenceText, peopleText } from "./agent-text";
 
 const boardId = z.string().uuid();

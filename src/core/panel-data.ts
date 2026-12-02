@@ -1,10 +1,10 @@
 import {
   type ActivityRecord,
   type CollectedWorkspace,
-  type ConfiguredRepository,
   commitUrl,
   type PanelWorkspace,
-} from "./shared";
+} from "./collection";
+import type { ConfiguredRepository } from "./sources";
 import { DAY } from "./time";
 
 export const PANEL_DATA_OPEN = '<script type="application/json" id="bigboard-data">';

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { ActivityBucket, BoardHighlight } from "../src/core/board";
 import { dateLabel } from "../src/core/calendar";
-import type { ActivityBucket, BoardHighlight } from "../src/core/shared";
 import { ago } from "../src/core/time";
 import {
   axisLabel,

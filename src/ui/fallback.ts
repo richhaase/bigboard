@@ -1,3 +1,5 @@
+import type { BoardSnapshot, ProjectedBoard, SelectionContext } from "../core/board";
+import type { PanelWorkspace } from "../core/collection";
 import { BoardError, errorResult } from "../core/errors";
 import {
   type PanelTool,
@@ -14,14 +16,7 @@ import {
   requireConfigured,
   snapshotIdFor,
 } from "../core/projection";
-import {
-  type BoardQuery,
-  type BoardSnapshot,
-  type PanelWorkspace,
-  type ProjectedBoard,
-  type SelectionContext,
-  validateQuery,
-} from "../core/shared";
+import { type BoardQuery, validateQuery } from "../core/query";
 import {
   type BoardBridge,
   type BridgeHandlers,

@@ -12,18 +12,17 @@ import {
   getDefaultEnvironment,
   StdioClientTransport,
 } from "@modelcontextprotocol/sdk/client/stdio.js";
+import type {
+  ActivityDigest,
+  AreasResult,
+  BoardSnapshot,
+  EvidenceResult,
+  PeopleResult,
+} from "../src/core/board";
 import { panelDataFromHtml } from "../src/core/panel-data";
 import { BOARD_RESOURCE_URI } from "../src/core/panel-protocol";
-import {
-  type ActivityDigest,
-  APP_VERSION,
-  type AreasResult,
-  type BoardSnapshot,
-  type DiscoveredRepository,
-  type EvidenceResult,
-  type PeopleResult,
-  type SourceConfiguration,
-} from "../src/core/shared";
+import type { DiscoveredRepository, SourceConfiguration } from "../src/core/sources";
+import { APP_VERSION } from "../src/core/version";
 
 const GIT_ISOLATION = {
   GIT_CONFIG_GLOBAL: "/dev/null",

@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
 import { BoardStore } from "../../src/board-store";
-import { type ActivityRecord, type ConfiguredRepository, commitUrl } from "../../src/core/shared";
+import { type ActivityRecord, commitUrl } from "../../src/core/collection";
+import type { ConfiguredRepository } from "../../src/core/sources";
 import { DAY } from "../../src/core/time";
 import type { Dependencies } from "../../src/sources/dependencies";
 

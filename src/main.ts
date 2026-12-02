@@ -1,4 +1,4 @@
-import { APP_VERSION } from "./core/shared";
+import { APP_VERSION } from "./core/version";
 import { runMcp } from "./mcp/stdio";
 import { COMMANDS, runCommand } from "./terminal/cli";
 

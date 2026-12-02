@@ -9,8 +9,8 @@ import type {
   PeopleResult,
   PersonSummary,
   RepositoryCoverage,
-  SourceConfiguration,
-} from "../src/core/shared";
+} from "../src/core/board";
+import type { SourceConfiguration } from "../src/core/sources";
 import { ago } from "../src/core/time";
 import type { DoctorReport, InstallReport } from "../src/terminal/install";
 import {

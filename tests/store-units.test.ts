@@ -11,7 +11,8 @@ import {
   panelDataFromHtml,
   parsePanelData,
 } from "../src/core/panel-data";
-import type { ConfiguredRepository, RefreshProgress } from "../src/core/shared";
+import type { RefreshProgress } from "../src/core/refresh";
+import type { ConfiguredRepository } from "../src/core/sources";
 import { Fetcher } from "../src/refresh/fetch";
 import { ProgressReporter } from "../src/refresh/progress";
 import { mapLimited } from "../src/sources/pool";

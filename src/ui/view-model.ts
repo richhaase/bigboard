@@ -1,10 +1,5 @@
-import type {
-  ActivityBucket,
-  BoardSnapshot,
-  BucketInterval,
-  PersonSummary,
-  RepositoryTotal,
-} from "../core/shared";
+import type { ActivityBucket, BoardSnapshot, PersonSummary, RepositoryTotal } from "../core/board";
+import type { BucketInterval } from "../core/query";
 import type { BoardController, BoardViewState } from "./controller";
 import { intervalLabel } from "./format";
 

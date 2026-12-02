@@ -1,17 +1,16 @@
 import { randomUUID } from "node:crypto";
-import { BoardError, describeError } from "../core/errors";
-import { projectCoverage } from "../core/projection";
 import {
   COLLECTION_DAYS,
   type CollectedWorkspace,
-  type ConfiguredRepository,
   type GitCollectionResult,
-  type RefreshProgress,
-  type SourceConfiguration,
-} from "../core/shared";
+} from "../core/collection";
+import { BoardError, describeError } from "../core/errors";
+import { projectCoverage } from "../core/projection";
+import type { RefreshProgress } from "../core/refresh";
+import type { ConfiguredRepository, SourceConfiguration } from "../core/sources";
 import { DAY, SECOND } from "../core/time";
 import type { Dependencies } from "../sources/dependencies";
-import { emptyCollection } from "../sources/git";
+import { emptyCollection } from "../sources/history";
 import { mapLimited } from "../sources/pool";
 import type { StoreDatabase } from "../store/database";
 import type { Fetcher } from "./fetch";
@@ -42,6 +41,21 @@ export interface RefreshResult {
   complete: boolean;
   notFetched: string[];
   note: string;
+}
+
+interface RefreshRequest {
+  signal?: AbortSignal;
+  onProgress?: ProgressListener;
+  check?: OpenTimeCheck;
+}
+
+interface Gathering {
+  configuration: SourceConfiguration;
+  reporter: ProgressReporter;
+  bounded: AbortSignal;
+  window: { since: string; until: string };
+  check?: OpenTimeCheck;
+  unfetched: Map<string, string> | null;
 }
 
 interface RefreshRun {
@@ -94,18 +108,14 @@ export class Refresher {
   }
 
   refresh(signal?: AbortSignal, onProgress?: ProgressListener): Promise<RefreshResult> {
-    return this.start(signal, onProgress);
+    return this.start({ signal, onProgress });
   }
 
   collectChanged(check: OpenTimeCheck): Promise<RefreshResult> {
-    return this.start(undefined, undefined, check);
+    return this.start({ check });
   }
 
-  private async start(
-    signal?: AbortSignal,
-    onProgress?: ProgressListener,
-    check?: OpenTimeCheck,
-  ): Promise<RefreshResult> {
+  private async start({ signal, onProgress, check }: RefreshRequest): Promise<RefreshResult> {
     const revision = this.database.configuration().revision;
     const active = this.run;
     if (active && active.revision === revision) {
@@ -169,14 +179,14 @@ export class Refresher {
     reporter.announce();
     try {
       const unfetched = check ? null : await this.fetchFirst(configuration, reporter, bounded);
-      const git = await this.gather(
+      const git = await this.gather({
         configuration,
         reporter,
         bounded,
-        { since, until },
+        window: { since, until },
         check,
         unfetched,
-      );
+      });
       bounded.throwIfAborted();
       const collection: CollectedWorkspace = {
         id: randomUUID(),
@@ -224,14 +234,14 @@ export class Refresher {
     ]);
   }
 
-  private async gather(
-    configuration: SourceConfiguration,
-    reporter: ProgressReporter,
-    bounded: AbortSignal,
-    window: { since: string; until: string },
-    check: OpenTimeCheck | undefined,
-    unfetched: Map<string, string> | null,
-  ): Promise<GitCollectionResult[]> {
+  private async gather({
+    configuration,
+    reporter,
+    bounded,
+    window,
+    check,
+    unfetched,
+  }: Gathering): Promise<GitCollectionResult[]> {
     const probes = check?.probes;
     const prior = check ? this.database.workspace().collection : null;
     const priorResult = (id: string) =>
@@ -245,11 +255,8 @@ export class Refresher {
       const before = priorResult(id);
       return { failed: Boolean(before?.fetchFailed), reason: before?.fetchError };
     };
-    const marked = ({
-      fetchFailed: _,
-      fetchError: __,
-      ...result
-    }: GitCollectionResult): GitCollectionResult => {
+    const marked = (collected: GitCollectionResult): GitCollectionResult => {
+      const { fetchFailed: _failed, fetchError: _reason, ...result } = collected;
       const { failed, reason } = failure(result.repository.id);
       if (!failed) return result;
       return { ...result, fetchFailed: true, ...(reason ? { fetchError: reason } : {}) };

@@ -1,5 +1,5 @@
+import type { PersonSummary } from "../../core/board";
 import { dateLabel } from "../../core/calendar";
-import type { PersonSummary } from "../../core/shared";
 import { count, plural } from "../format";
 import type { ViewProps } from "../view-model";
 import { Delta, Sparkline } from "./Parts";

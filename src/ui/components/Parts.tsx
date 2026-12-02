@@ -1,4 +1,4 @@
-import type { ActivityRecord } from "../../core/shared";
+import type { ActivityRecord } from "../../core/collection";
 import type { BoardController } from "../controller";
 import { count, githubLink, percentChange, signed, timeLabel, trend } from "../format";
 
