@@ -13,11 +13,15 @@ import {
   symlinkSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute, join } from "node:path";
+import { join } from "node:path";
 import { promisify } from "node:util";
 import { SCHEMA_VERSION, storedSchemaVersion } from "./board-store";
 import { BoardError } from "./errors";
 import { APP_VERSION, byCodeUnit } from "./shared";
+import { absoluteEnvironmentPath, xdgDirectory } from "./store/paths";
+import { MINUTE } from "./time";
+
+const REGISTRATION_TIMEOUT = MINUTE;
 
 const exec = promisify(execFile);
 const SERVER_NAME = "bigboard";
@@ -76,15 +80,14 @@ export interface DoctorReport {
 }
 
 function dataDirectory(): string {
-  const base = process.env.XDG_DATA_HOME;
-  return join(base && isAbsolute(base) ? base : join(homedir(), ".local", "share"), "bigboard");
+  return join(xdgDirectory("XDG_DATA_HOME", ".local", "share"), "bigboard");
 }
 function packageRoot(): string {
   return join(__dirname, "..");
 }
 export function serverCommand(): string[] {
-  const wrapper = process.env.BIGBOARD_COMMAND;
-  if (wrapper && isAbsolute(wrapper)) return [wrapper, "mcp"];
+  const wrapper = absoluteEnvironmentPath("BIGBOARD_COMMAND");
+  if (wrapper) return [wrapper, "mcp"];
   return [process.execPath, realpathSync(process.argv[1]), "mcp"];
 }
 function skillNames(directory: string): string[] {
@@ -134,7 +137,10 @@ async function run(
   args: string[],
 ): Promise<{ found: boolean; ok: boolean; output: string }> {
   try {
-    const { stdout, stderr } = await exec(command, args, { encoding: "utf8", timeout: 60_000 });
+    const { stdout, stderr } = await exec(command, args, {
+      encoding: "utf8",
+      timeout: REGISTRATION_TIMEOUT,
+    });
     return { found: true, ok: true, output: stdout + stderr };
   } catch (error) {
     const failure = error as NodeJS.ErrnoException & { stdout?: string; stderr?: string };

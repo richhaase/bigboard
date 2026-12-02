@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  calendarEdges,
-  edgeIndex,
+  bucketSpans,
   intervalFor,
   machineTimezone,
   periodFor,
-  previousEdge,
+  previousSpan,
   resolveTimezone,
+  spanIndex,
   zoneLabel,
 } from "../src/calendar";
 
@@ -15,7 +15,7 @@ const HOUR = 3_600_000;
 const hours = (edge: { start: string; end: string }) =>
   (Date.parse(edge.end) - Date.parse(edge.start)) / HOUR;
 const days = (since: string, until: string, timezone: string) =>
-  calendarEdges(since, until, "day", timezone).map(edge => [edge.start, hours(edge)]);
+  bucketSpans(since, until, "day", timezone).map(edge => [edge.start, hours(edge)]);
 
 test("a day is 23 or 25 hours long when clocks change by an hour", () => {
   assert.deepEqual(days("2026-03-07T07:00:00.000Z", "2026-03-10T06:00:00.000Z", "America/Denver"), [
@@ -59,7 +59,7 @@ test("a day whose midnight is skipped starts when the clock resumes", () => {
   const period = periodFor(7, "2024-09-08T12:00:00.000Z", "America/Santiago");
   assert.equal(period.since, "2024-09-02T04:00:00.000Z");
   assert.equal(
-    calendarEdges(period.since, period.until, "day", "America/Santiago").at(-1)!.start,
+    bucketSpans(period.since, period.until, "day", "America/Santiago").at(-1)!.start,
     "2024-09-08T04:00:00.000Z",
   );
 });
@@ -68,12 +68,12 @@ test("zones on either side of the date line put the same moment on different day
   const until = "2026-11-17T12:00:00.000Z";
   assert.equal(periodFor(7, until, "Pacific/Kiritimati").since, "2026-11-11T10:00:00.000Z");
   assert.equal(
-    calendarEdges("2026-11-11T10:00:00.000Z", until, "day", "Pacific/Kiritimati").at(-1)!.start,
+    bucketSpans("2026-11-11T10:00:00.000Z", until, "day", "Pacific/Kiritimati").at(-1)!.start,
     "2026-11-17T10:00:00.000Z",
   );
   assert.equal(periodFor(7, until, "Pacific/Pago_Pago").since, "2026-11-11T11:00:00.000Z");
   assert.equal(
-    calendarEdges("2026-11-11T11:00:00.000Z", until, "day", "Pacific/Pago_Pago").at(-1)!.start,
+    bucketSpans("2026-11-11T11:00:00.000Z", until, "day", "Pacific/Pago_Pago").at(-1)!.start,
     "2026-11-17T11:00:00.000Z",
   );
 });
@@ -84,7 +84,7 @@ test("the 24-hour view uses clock hours in zones offset by 30 or 45 minutes", ()
     ["Asia/Kathmandu", "2026-11-16T12:15:00.000Z", "2026-11-17T11:15:00.000Z"],
   ]) {
     const period = periodFor(1, "2026-11-17T12:00:00.000Z", timezone);
-    const edges = calendarEdges(period.since, period.until, "hour", timezone);
+    const edges = bucketSpans(period.since, period.until, "hour", timezone);
     assert.equal(period.since, since, timezone);
     assert.deepEqual(
       [edges.length, edges.at(-1)!.start, edges.at(-1)!.end],
@@ -98,12 +98,12 @@ test("the 24-hour view uses clock hours in zones offset by 30 or 45 minutes", ()
   }
   const whole = periodFor(1, "2026-11-17T12:00:00.000Z", "UTC");
   assert.equal(whole.since, "2026-11-16T12:00:00.000Z");
-  assert.equal(calendarEdges(whole.since, whole.until, "hour", "UTC").length, 24);
+  assert.equal(bucketSpans(whole.since, whole.until, "hour", "UTC").length, 24);
 });
 
 test("the hour that repeats when clocks go back is two separate intervals, and the 24-hour comparison never overlaps the period", () => {
   const period = periodFor(1, "2025-11-02T12:30:00.000Z", "America/Denver");
-  const edges = calendarEdges(period.since, period.until, "hour", "America/Denver");
+  const edges = bucketSpans(period.since, period.until, "hour", "America/Denver");
   assert.deepEqual([period.since, edges.length], ["2025-11-01T13:00:00.000Z", 24]);
   assert.deepEqual(
     edges
@@ -129,7 +129,7 @@ test("the hour that repeats when clocks go back is two separate intervals, and t
 
 test("weeks run Sunday to Saturday in the local zone and a period ending at midnight keeps its last day whole", () => {
   const period = periodFor(90, "2026-11-17T12:00:00.000Z", "America/Denver");
-  const weeks = calendarEdges(period.since, period.until, "week", "America/Denver");
+  const weeks = bucketSpans(period.since, period.until, "week", "America/Denver");
   assert.equal(period.since, "2026-08-20T06:00:00.000Z");
   assert.deepEqual(
     weeks.slice(0, 2).map(edge => edge.start),
@@ -163,8 +163,8 @@ test("comparison shifts by local days, keeping the time of day across a clock ch
     previousSince: "2026-10-21T06:00:00.000Z",
     previousUntil: "2026-10-27T18:30:00.000Z",
   });
-  const today = calendarEdges(period.since, period.until, "day", "America/Denver").at(-1)!;
-  assert.deepEqual(previousEdge(today, 7, "America/Denver"), {
+  const today = bucketSpans(period.since, period.until, "day", "America/Denver").at(-1)!;
+  assert.deepEqual(previousSpan(today, 7, "America/Denver"), {
     start: "2026-10-27T06:00:00.000Z",
     end: "2026-10-27T18:30:00.000Z",
   });
@@ -192,7 +192,7 @@ test("for every zone and period the intervals touch, cover the period and stay w
         const context = `${timezone} ${until} ${length}`;
         const interval = intervalFor(length);
         const period = periodFor(length, until, timezone);
-        const edges = calendarEdges(period.since, period.until, interval, timezone);
+        const edges = bucketSpans(period.since, period.until, interval, timezone);
         assert.equal(edges[0].start, period.since, context);
         assert.equal(edges.at(-1)!.end, until, context);
         for (let index = 1; index < edges.length; index += 1)
@@ -209,27 +209,27 @@ test("for every zone and period the intervals touch, cover the period and stay w
           period.previousSince < period.previousUntil && period.previousUntil <= period.since,
           context,
         );
-        const before = edges.map(edge => previousEdge(edge, length, timezone));
+        const before = edges.map(edge => previousSpan(edge, length, timezone));
         assert.equal(before[0].start, period.previousSince, context);
         assert.equal(before.at(-1)!.end, period.previousUntil, context);
         for (let index = 0; index < before.length; index += 1) {
           assert.ok(before[index].start <= before[index].end, context);
           if (index) assert.equal(before[index].start, before[index - 1].end, context);
         }
-        assert.equal(edgeIndex(edges, period.since), 0, context);
+        assert.equal(spanIndex(edges, period.since), 0, context);
         assert.equal(
-          edgeIndex(edges, new Date(Date.parse(until) - 1).toISOString()),
+          spanIndex(edges, new Date(Date.parse(until) - 1).toISOString()),
           edges.length - 1,
           context,
         );
-        assert.equal(edgeIndex(edges, until), -1, context);
+        assert.equal(spanIndex(edges, until), -1, context);
         assert.equal(
-          edgeIndex(edges, new Date(Date.parse(period.since) - 1).toISOString()),
+          spanIndex(edges, new Date(Date.parse(period.since) - 1).toISOString()),
           -1,
           context,
         );
         const middle = edges[edges.length >> 1];
-        assert.equal(edgeIndex(edges, middle.start), edges.length >> 1, context);
+        assert.equal(spanIndex(edges, middle.start), edges.length >> 1, context);
       }
     }
 });

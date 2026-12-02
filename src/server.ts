@@ -14,16 +14,23 @@ import { z } from "zod";
 import { boardText, digestText, evidenceText, peopleText } from "./agent-text";
 import type { BoardStore } from "./board-store";
 import { BIGBOARD_ICON_DATA_URL } from "./branding";
-import { describeError } from "./errors";
+import { errorResult } from "./errors";
 import { embedPanelData } from "./panel-data";
+import {
+  BOARD_RESOURCE_URI,
+  toEvidenceSelection,
+  toPeoplePage,
+  toQueryPatch,
+} from "./panel-protocol";
+import { progressSentence } from "./refresh/progress";
 import {
   APP_VERSION,
   AUTO_REFRESH_HOURS,
-  BOARD_RESOURCE_URI,
   COLLECTION_DAYS,
   FETCH_INTERVAL_MINUTES,
   OPEN_WAIT_SECONDS,
   PERIOD_DAYS,
+  RETRY_AFTER_FAILURE_MINUTES,
   type RefreshProgress,
 } from "./shared";
 import { MAX_DISCOVERY_ROOTS } from "./sources/git";
@@ -42,12 +49,7 @@ async function toolResult<T extends object>(
       structuredContent: value as Record<string, unknown>,
     };
   } catch (error) {
-    const { code, message } = describeError(error);
-    return {
-      isError: true,
-      content: [{ type: "text", text: message }],
-      structuredContent: { error: { code, message } },
-    };
+    return errorResult(error);
   }
 }
 function panelHtml(html: string, store: BoardStore): string {
@@ -73,7 +75,7 @@ function progressNotifier(extra: ToolExtra): (progress: RefreshProgress) => void
           progressToken,
           progress: completed,
           total: progress.git.totalRepositories,
-          message: `${progress.message} Git repositories checked ${completed}/${progress.git.totalRepositories}.`,
+          message: progressSentence(progress.message, completed, progress.git.totalRepositories),
         },
       })
       .catch(() => {});
@@ -112,7 +114,7 @@ function registerBoardTools(server: McpServer, store: BoardStore): void {
     "open_board",
     {
       title: "Open BigBoard",
-      description: `Open Activity or People for configured repositories. Omit board_id for an independent board or provide its exact ID to reopen it. Opening first fetches each clone's default branch from its remote, unless it was fetched in the last ${FETCH_INTERVAL_MINUTES} minutes or fetching is off, then collects the clones that changed, so the board opens current. This usually takes a few seconds and is limited to about ${OPEN_WAIT_SECONDS} seconds. It is skipped when the server runs with BIGBOARD_AUTO_REFRESH=0 and within ten minutes of a refresh that failed or was cancelled. Clones that cannot be fetched keep their last fetched history and are marked in the board's coverage. When nothing has been collected or the collection is over ${AUTO_REFRESH_HOURS} hours old, opening starts a background fetch and collection; read_board shows its progress.`,
+      description: `Open Activity or People for configured repositories. Omit board_id for an independent board or provide its exact ID to reopen it. Opening first fetches each clone's default branch from its remote, unless it was fetched in the last ${FETCH_INTERVAL_MINUTES} minutes or fetching is off, then collects the clones that changed, so the board opens current. This usually takes a few seconds and is limited to about ${OPEN_WAIT_SECONDS} seconds. It is skipped when the server runs with BIGBOARD_AUTO_REFRESH=0 and within ${RETRY_AFTER_FAILURE_MINUTES} minutes of a refresh that failed or was cancelled. Clones that cannot be fetched keep their last fetched history and are marked in the board's coverage. When nothing has been collected or the collection is over ${AUTO_REFRESH_HOURS} hours old, opening starts a background fetch and collection; read_board shows its progress.`,
       inputSchema: z.strictObject({
         board_id: boardId.optional(),
         view: z.enum(["activity", "people"]).optional(),
@@ -169,11 +171,11 @@ function registerBoardTools(server: McpServer, store: BoardStore): void {
     ({ board_id, expected_revision, days, repository, compare }) =>
       toolResult(
         () =>
-          store.update(board_id, expected_revision, {
-            ...(days === undefined ? {} : { days }),
-            ...(repository === undefined ? {} : { repository }),
-            ...(compare === undefined ? {} : { compare }),
-          }),
+          store.update(
+            board_id,
+            expected_revision,
+            toQueryPatch({ board_id, expected_revision, days, repository, compare }),
+          ),
         boardText,
       ),
   );
@@ -187,7 +189,7 @@ function registerBoardTools(server: McpServer, store: BoardStore): void {
         board_id: boardId,
         snapshot_id: z.string(),
         bucket_start: z.string().optional(),
-        person_id: z.string().min(1).max(8192).optional(),
+        person_id: z.string().optional(),
         cursor: z.string().optional(),
       }),
       annotations,
@@ -196,11 +198,11 @@ function registerBoardTools(server: McpServer, store: BoardStore): void {
     ({ board_id, snapshot_id, bucket_start, cursor, person_id }) =>
       toolResult(
         () =>
-          store.evidence(board_id, snapshot_id, {
-            bucketStart: bucket_start,
-            cursor,
-            personId: person_id,
-          }),
+          store.evidence(
+            board_id,
+            snapshot_id,
+            toEvidenceSelection({ board_id, snapshot_id, bucket_start, cursor, person_id }),
+          ),
         evidenceText,
       ),
   );
@@ -220,7 +222,15 @@ function registerBoardTools(server: McpServer, store: BoardStore): void {
       _meta: { ui: { visibility: ["model", "app"] } },
     },
     ({ board_id, snapshot_id, cursor, sort }) =>
-      toolResult(() => store.people(board_id, snapshot_id, { cursor, sort }), peopleText),
+      toolResult(
+        () =>
+          store.people(
+            board_id,
+            snapshot_id,
+            toPeoplePage({ board_id, snapshot_id, cursor, sort }),
+          ),
+        peopleText,
+      ),
   );
   server.registerTool(
     "query_areas",

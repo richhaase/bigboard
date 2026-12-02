@@ -1,20 +1,20 @@
 import { App } from "@modelcontextprotocol/ext-apps";
 import { panelDataFromHtml, parsePanelData } from "../panel-data";
-import {
-  APP_VERSION,
-  BOARD_RESOURCE_URI,
-  type PanelTool,
-  type PanelToolArgs,
-  type PanelWorkspace,
-  type SelectionContext,
-} from "../shared";
-import type { BoardBridge, ToolResult } from "./controller";
+import { BOARD_RESOURCE_URI, type PanelTool, type PanelToolArgs } from "../panel-protocol";
+import { APP_VERSION, type PanelWorkspace, type SelectionContext } from "../shared";
+import { SECOND } from "../time";
+import type { BoardBridge, BridgeHandlers, ToolResult } from "./bridge-contract";
+
+const REFRESH_CALL_TIMEOUT = 180 * SECOND;
+const CALL_TIMEOUT = 30 * SECOND;
+const RELOAD_TIMEOUT = 15 * SECOND;
+
 import type { PanelDataSource } from "./fallback";
 
 export class McpBoardBridge implements BoardBridge, PanelDataSource {
   private app = new App({ name: "BigBoard", version: APP_VERSION }, {});
 
-  async connect(onResult: (result: ToolResult) => void, onTeardown?: () => void): Promise<void> {
+  async connect({ onResult, onTeardown }: BridgeHandlers): Promise<void> {
     this.app.ontoolresult = onResult;
     this.app.onteardown = () => {
       onTeardown?.();
@@ -31,7 +31,7 @@ export class McpBoardBridge implements BoardBridge, PanelDataSource {
   callTool<K extends PanelTool>(name: K, args: PanelToolArgs[K]): Promise<ToolResult> {
     return this.app.callServerTool(
       { name, arguments: args },
-      { timeout: name === "refresh_sources" ? 180_000 : 30_000 },
+      { timeout: name === "refresh_sources" ? REFRESH_CALL_TIMEOUT : CALL_TIMEOUT },
     ) as Promise<ToolResult>;
   }
 
@@ -42,7 +42,7 @@ export class McpBoardBridge implements BoardBridge, PanelDataSource {
   async reload(): Promise<PanelWorkspace | null> {
     const resource = await this.app.readServerResource(
       { uri: BOARD_RESOURCE_URI },
-      { timeout: 15_000 },
+      { timeout: RELOAD_TIMEOUT },
     );
     const content = resource.contents.find(item => item.uri === BOARD_RESOURCE_URI);
     return content && "text" in content ? panelDataFromHtml(content.text) : null;

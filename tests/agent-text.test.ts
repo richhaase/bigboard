@@ -142,7 +142,7 @@ test("the digest reads correctly with one of everything and names what is missin
   assert.equal(
     digestText(digest()),
     [
-      `BigBoard digest: all configured repositories, last 1 day, ${period}.`,
+      `BigBoard digest: all configured repositories, last 24 hours, ${period}.`,
       "Collected 2026-11-17T12:00:00.000Z. Coverage is complete.",
       "Totals: 1 non-merge commit, +10/-2 lines (1 commit has unknown line counts), 1 contributor, 1 new in this period, 0 active repositories.",
       "The previous period is not fully collected, so no comparison is given.",

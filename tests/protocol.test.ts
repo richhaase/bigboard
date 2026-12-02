@@ -13,11 +13,11 @@ import {
   StdioClientTransport,
 } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { panelDataFromHtml } from "../src/panel-data";
+import { BOARD_RESOURCE_URI } from "../src/panel-protocol";
 import {
   type ActivityDigest,
   APP_VERSION,
   type AreasResult,
-  BOARD_RESOURCE_URI,
   type BoardSnapshot,
   type DiscoveredRepository,
   type EvidenceResult,

@@ -1,4 +1,5 @@
-import { machineTimezone } from "./calendar";
+import { machineTimezone } from "../calendar";
+import type { Clock } from "../time";
 import {
   collectGitHistory,
   describeRepository,
@@ -6,8 +7,7 @@ import {
   fetchRepository,
   importNativeSources,
   probeRepository,
-} from "./sources/git";
-import type { Clock } from "./time";
+} from "./git";
 
 export interface Dependencies extends Clock {
   timezone: () => string;

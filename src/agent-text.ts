@@ -1,4 +1,5 @@
-import { localMoment, zoneLabel } from "./calendar";
+import { dateTimeLabel, zoneLabel } from "./calendar";
+import { progressSentence } from "./refresh/progress";
 import {
   type ActivityDigest,
   type BoardSnapshot,
@@ -11,7 +12,7 @@ function plural(value: number, noun: string, many = `${noun}s`): string {
   return `${value} ${value === 1 ? noun : many}`;
 }
 function scopeText(scope: BoardSnapshot["scope"]): string {
-  return `${localMoment(scope.since, scope.timezone)} to ${localMoment(scope.until, scope.timezone)} ${zoneLabel(scope.until, scope.timezone)} (calendar days in ${scope.timezone})`;
+  return `${dateTimeLabel(scope.since, scope.timezone)} to ${dateTimeLabel(scope.until, scope.timezone)} ${zoneLabel(scope.until, scope.timezone)} (calendar days in ${scope.timezone})`;
 }
 function unfetchedText(repositories: BoardSnapshot["coverage"]["repositories"]): string {
   const unfetched = repositories.filter(repo => repo.fetchFailed).map(repo => repo.repository);
@@ -25,7 +26,7 @@ export function boardText(board: BoardSnapshot): string {
     `${scopeText(board.scope)}. ${plural(board.totals.commits, "recorded non-merge commit")}. ` +
     `${plural(board.totals.unknownLineCommits, "commit has", "commits have")} unknown line counts. ${board.initialView ? `Opening ${board.initialView}. ` : ""}${board.coverage.note}` +
     (board.refresh
-      ? ` ${board.refresh.message} Git repositories checked ${board.refresh.git.completedRepositories}/${board.refresh.git.totalRepositories}.`
+      ? ` ${progressSentence(board.refresh.message, board.refresh.git.completedRepositories, board.refresh.git.totalRepositories)}`
       : "") +
     unfetchedText(board.coverage.repositories)
   );
@@ -35,7 +36,7 @@ export function evidenceText(evidence: EvidenceResult): string {
     `Commit evidence for board ${evidence.boardId}, snapshot ${evidence.snapshotId}. ` +
     (evidence.selectedPersonId ? `Selected contributor ${evidence.selectedPersonId}. ` : "") +
     (evidence.bucketStart
-      ? `Selected interval starting ${localMoment(evidence.bucketStart, evidence.scope.timezone)}. `
+      ? `Selected interval starting ${dateTimeLabel(evidence.bucketStart, evidence.scope.timezone)}. `
       : "Whole board period. ") +
     `${evidence.records.length}/${plural(evidence.totalRecords, "commit record")} on this page. ` +
     `${evidence.coverage.note}\n${JSON.stringify({ records: evidence.records, nextCursor: evidence.nextCursor })}`
@@ -58,7 +59,7 @@ function section(title: string, lines: string[]): string[] {
 function digestSummary(digest: ActivityDigest): string[] {
   const { totals } = digest;
   const lines = [
-    `BigBoard digest: ${digest.query.repository === "all" ? "all configured repositories" : digest.query.repository}, last ${digest.query.days} day${digest.query.days === 1 ? "" : "s"}, ${scopeText(digest.scope)}.`,
+    `BigBoard digest: ${digest.query.repository === "all" ? "all configured repositories" : digest.query.repository}, ${digest.query.days === 1 ? "last 24 hours" : `last ${digest.query.days} days`}, ${scopeText(digest.scope)}.`,
     digest.collectedAt
       ? `Collected ${digest.collectedAt}. ${digest.coverage.note}`
       : digest.coverage.note,
@@ -77,7 +78,7 @@ function digestSummary(digest: ActivityDigest): string[] {
 function highlightLines(digest: ActivityDigest): string[] {
   return digest.highlights.map(
     item =>
-      `- ${item.kind === "repository-change" ? `${item.repository} moved most` : `${item.kind === "peak" ? "Busiest" : "Largest change in"} ${digest.interval} starting ${localMoment(item.bucketStart, digest.scope.timezone)}`}: ${plural(item.commits, "commit")}${versusPrevious(item.commits, item.previousCommits)}`,
+      `- ${item.kind === "repository-change" ? `${item.repository} moved most` : `${item.kind === "peak" ? "Busiest" : "Largest change in"} ${digest.interval} starting ${dateTimeLabel(item.bucketStart, digest.scope.timezone)}`}: ${plural(item.commits, "commit")}${versusPrevious(item.commits, item.previousCommits)}`,
   );
 }
 function repositoryLines(digest: ActivityDigest): string[] {
@@ -85,7 +86,7 @@ function repositoryLines(digest: ActivityDigest): string[] {
     `- ${repo.repository}: ${plural(repo.commits, "commit")}${versusPrevious(repo.commits, repo.previousCommits)}, +${repo.additions}/-${repo.deletions}, ${plural(repo.people, "contributor")}`,
     ...repo.recent.map(
       commit =>
-        `  - ${localMoment(commit.timestamp, digest.scope.timezone)} ${commit.sha} ${commit.contributor}: ${commit.subject}`,
+        `  - ${dateTimeLabel(commit.timestamp, digest.scope.timezone)} ${commit.sha} ${commit.contributor}: ${commit.subject}`,
     ),
   ]);
   if (lines.length && digest.otherRepositories)

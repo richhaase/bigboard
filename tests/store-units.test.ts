@@ -4,13 +4,21 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
 import { BoardError } from "../src/errors";
+import {
+  embedPanelData,
+  PANEL_DATA_CLOSE,
+  PANEL_DATA_OPEN,
+  panelDataFromHtml,
+  parsePanelData,
+} from "../src/panel-data";
 import { Fetcher } from "../src/refresh/fetch";
 import { ProgressReporter } from "../src/refresh/progress";
 import type { ConfiguredRepository, RefreshProgress } from "../src/shared";
+import { mapLimited } from "../src/sources/pool";
 import { Boards } from "../src/store/boards";
 import { StoreDatabase } from "../src/store/database";
 import { readBoard, readCollection, readConfiguration, readProgress } from "../src/store/schemas";
-import { NOW, REPOSITORIES, sampleRecords } from "./helpers/store";
+import { collectedStore, NOW, REPOSITORIES, sampleRecords } from "./helpers/store";
 
 const clock = { now: () => NOW };
 const code = (expected: string) => (error: unknown) =>
@@ -153,4 +161,48 @@ test("the progress reporter counts reused clones once and stops counting after i
     [2, 3, 3],
   );
   assert.equal(heard.at(-1)?.status, "complete");
+});
+
+test("embedded panel data with a malformed commit record is rejected as a whole", async t => {
+  const store = await collectedStore(t);
+  const page = embedPanelData(`${PANEL_DATA_OPEN}${PANEL_DATA_CLOSE}`, store.panelWorkspace());
+  const data = panelDataFromHtml(page);
+  assert.ok(data?.collection?.git[0].records.length, "well-formed data should unpack");
+  const raw = JSON.parse(page.slice(PANEL_DATA_OPEN.length, page.indexOf(PANEL_DATA_CLOSE)));
+  raw.collection.git[0].records[0][4] = "lots";
+  assert.equal(parsePanelData(JSON.stringify(raw)), null, "a non-numeric line count is refused");
+  raw.collection.git[0].records[0][4] = -5;
+  assert.equal(parsePanelData(JSON.stringify(raw)), null, "a negative line count is refused");
+  raw.collection.git[0].records[0][4] = 2.5;
+  assert.equal(parsePanelData(JSON.stringify(raw)), null, "a fractional line count is refused");
+  raw.collection.git[0].records[0][4] = 1;
+  raw.collection.git[0].records[0][3] = 999;
+  assert.equal(parsePanelData(JSON.stringify(raw)), null, "an unknown person index is refused");
+  raw.collection.git[0].records[0][3] = 0.5;
+  assert.equal(parsePanelData(JSON.stringify(raw)), null, "a fractional person index is refused");
+  raw.collection.git[0].records[0][3] = 0;
+  raw.people[0] = ["Contributor 0", 42];
+  assert.equal(parsePanelData(JSON.stringify(raw)), null, "a numeric email is refused");
+});
+
+test("the worker pool stops taking items after the first failure", async () => {
+  const started: number[] = [];
+  const items = [0, 1, 2, 3, 4, 5, 6, 7];
+  await assert.rejects(
+    mapLimited(items, 4, async item => {
+      started.push(item);
+      await new Promise(resolve => setImmediate(resolve));
+      if (item === 1) throw new Error("inspection failed");
+      await new Promise(resolve => setImmediate(resolve));
+      return item;
+    }),
+    /inspection failed/,
+  );
+  await new Promise(resolve => setImmediate(() => setImmediate(resolve)));
+  assert.deepEqual(
+    started.sort((a, b) => a - b),
+    [0, 1, 2, 3],
+    "no queued item may start once one has failed",
+  );
+  assert.deepEqual(await mapLimited(items, 3, async item => item * 2), [0, 2, 4, 6, 8, 10, 12, 14]);
 });

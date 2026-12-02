@@ -238,30 +238,23 @@ test("native import honors selection and exclusions and reports missing clones",
   await other.publish();
   const settings = join(root, "settings");
   await mkdir(settings);
-  const previous = process.env.BIGBOARD_CONFIG_ROOT;
-  process.env.BIGBOARD_CONFIG_ROOT = settings;
-  try {
-    await writeFile(
-      join(settings, "config.json"),
-      JSON.stringify({
-        sourceRoots: [join(root, "sources")],
-        repositories: ["sample/source", "sample/other"],
-        exclude: ["other"],
-      }),
-    );
-    const imported = await importNativeSources();
-    assert.equal(imported.length, 1);
-    assert.equal(imported[0].id, "sample/source");
-    assert.equal(imported[0].path, await realpath(repo.directory));
-    await writeFile(
-      join(settings, "config.json"),
-      JSON.stringify({ sourceRoots: [join(root, "sources")], repositories: ["sample/missing"] }),
-    );
-    await assert.rejects(importNativeSources(), /no discoverable local clone/);
-  } finally {
-    if (previous === undefined) delete process.env.BIGBOARD_CONFIG_ROOT;
-    else process.env.BIGBOARD_CONFIG_ROOT = previous;
-  }
+  await writeFile(
+    join(settings, "config.json"),
+    JSON.stringify({
+      sourceRoots: [join(root, "sources")],
+      repositories: ["sample/source", "sample/other"],
+      exclude: ["other"],
+    }),
+  );
+  const imported = await importNativeSources(undefined, settings);
+  assert.equal(imported.length, 1);
+  assert.equal(imported[0].id, "sample/source");
+  assert.equal(imported[0].path, await realpath(repo.directory));
+  await writeFile(
+    join(settings, "config.json"),
+    JSON.stringify({ sourceRoots: [join(root, "sources")], repositories: ["sample/missing"] }),
+  );
+  await assert.rejects(importNativeSources(undefined, settings), /no discoverable local clone/);
 });
 
 test("upstream wins over origin and identity changes require reconfiguration", async t => {

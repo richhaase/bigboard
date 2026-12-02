@@ -1,13 +1,13 @@
-import type { Dependencies } from "../dependencies";
 import { BoardError } from "../errors";
 import type { ConfiguredRepository, DiscoveredRepository, SourceConfiguration } from "../shared";
 import type { Boards } from "../store/boards";
 import { type StoreDatabase, settingsChanged } from "../store/database";
 import { SECOND } from "../time";
-import { uniqueById } from "./git";
+import type { Dependencies } from "./dependencies";
+import { DESCRIBE_AT_ONCE, uniqueById } from "./git";
+import { mapLimited } from "./pool";
 
 const SELECTION_TIMEOUT = 45 * SECOND;
-const DESCRIBE_AT_ONCE = 4;
 export const MAX_REPOSITORIES = 100;
 
 export interface SourceChanges {
@@ -35,7 +35,7 @@ export class SourceSettings {
     roots: string[],
   ): Promise<{ roots: string[]; repositories: DiscoveredRepository[] }> {
     const signal = AbortSignal.timeout(SELECTION_TIMEOUT);
-    const configured = new Set(this.database.sources().repositories.map(repo => repo.id));
+    const configured = new Set(this.database.configuration().repositories.map(repo => repo.id));
     try {
       const found = await this.deps.discoverRepositories(roots, signal);
       return {
@@ -59,7 +59,7 @@ export class SourceSettings {
   }
 
   async configure(changes: SourceChanges): Promise<SourceConfiguration> {
-    const current = this.database.sourcesOrEmpty();
+    const current = this.database.configurationOrEmpty();
     if (changes.expectedRevision !== undefined && changes.expectedRevision !== current.revision)
       throw settingsChanged();
     const fetch = changes.fetch ?? current.fetch !== false;
@@ -125,18 +125,10 @@ export class SourceSettings {
     const signal = AbortSignal.timeout(SELECTION_TIMEOUT);
     try {
       if (selection.kind === "native") return await this.deps.importNativeSources(signal);
-      const repositories: ConfiguredRepository[] = [];
-      for (let offset = 0; offset < selection.paths.length; offset += DESCRIBE_AT_ONCE) {
+      return await mapLimited(selection.paths, DESCRIBE_AT_ONCE, path => {
         signal.throwIfAborted();
-        repositories.push(
-          ...(await Promise.all(
-            selection.paths
-              .slice(offset, offset + DESCRIBE_AT_ONCE)
-              .map(path => this.deps.describeRepository(path, signal)),
-          )),
-        );
-      }
-      return repositories;
+        return this.deps.describeRepository(path, signal);
+      });
     } catch (error) {
       if (signal.aborted)
         throw new BoardError(

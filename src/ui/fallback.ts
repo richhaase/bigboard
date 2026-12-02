@@ -1,4 +1,11 @@
-import { BoardError } from "../errors";
+import { BoardError, errorResult } from "../errors";
+import {
+  type PanelTool,
+  type PanelToolArgs,
+  toEvidenceSelection,
+  toPeoplePage,
+  toQueryPatch,
+} from "../panel-protocol";
 import {
   generationOfSnapshot,
   projectEvidence,
@@ -10,14 +17,19 @@ import {
 import {
   type BoardQuery,
   type BoardSnapshot,
-  type PanelTool,
-  type PanelToolArgs,
   type PanelWorkspace,
   type ProjectedBoard,
   type SelectionContext,
   validateQuery,
 } from "../shared";
-import { type BoardBridge, boardInResult, type ToolResult } from "./controller";
+import {
+  type BoardBridge,
+  type BridgeHandlers,
+  boardInResult,
+  type ToolResult,
+} from "./bridge-contract";
+
+type PanelCall = { [K in PanelTool]: { name: K; args: PanelToolArgs[K] } }[PanelTool];
 
 export interface PanelDataSource {
   embedded(): PanelWorkspace | null;
@@ -57,65 +69,55 @@ export class LocalBoard {
       : snapshot;
   }
 
-  private run(name: string, args: Record<string, unknown>): object {
+  private run<K extends PanelTool>(name: K, args: PanelToolArgs[K]): object {
+    const call = { name, args } as PanelCall;
     const board = this.snapshot();
-    const snapshotId = String(args.snapshot_id ?? "");
-    const optional = (value: unknown) => (typeof value === "string" ? value : undefined);
-    if (name === "read_board")
-      return args.known_snapshot_id === board.snapshotId
-        ? { unchanged: true, snapshotId: board.snapshotId, refresh: null }
-        : board;
-    if (name === "query_people")
-      return projectPeople(board, this.workspace, snapshotId, {
-        cursor: optional(args.cursor),
-        sort: args.sort === "lines" ? "lines" : "commits",
-      });
-    if (name === "query_evidence")
-      return projectEvidence(board, this.workspace, snapshotId, {
-        bucketStart: optional(args.bucket_start),
-        cursor: optional(args.cursor),
-        personId: optional(args.person_id),
-      });
-    if (name === "update_board") {
-      const { days, repository, compare } = args;
-      const query = validateQuery({
-        ...this.query,
-        ...(days === undefined ? {} : { days }),
-        ...(repository === undefined ? {} : { repository }),
-        ...(compare === undefined ? {} : { compare }),
-      });
-      requireConfigured(
-        this.workspace.configuration.repositories,
-        query.repository,
-        "Choose a repository in this board.",
-      );
-      this.query = query;
-      return this.snapshot();
+    switch (call.name) {
+      case "read_board":
+        return call.args.known_snapshot_id === board.snapshotId
+          ? { unchanged: true, snapshotId: board.snapshotId, refresh: null }
+          : board;
+      case "query_people":
+        return projectPeople(board, this.workspace, call.args.snapshot_id, toPeoplePage(call.args));
+      case "query_evidence":
+        return projectEvidence(
+          board,
+          this.workspace,
+          call.args.snapshot_id,
+          toEvidenceSelection(call.args),
+        );
+      case "update_board": {
+        const query = validateQuery({ ...this.query, ...toQueryPatch(call.args) });
+        requireConfigured(
+          this.workspace.configuration.repositories,
+          query.repository,
+          "Choose a repository in this board.",
+        );
+        this.query = query;
+        return this.snapshot();
+      }
+      default:
+        throw new BoardError(
+          "unavailable",
+          "This app does not let the panel do that. Ask your agent instead.",
+        );
     }
-    throw new BoardError(
-      "unavailable",
-      "This app does not let the panel do that. Ask your agent instead.",
-    );
   }
 
-  callTool(name: string, args: Record<string, unknown>): ToolResult {
+  callTool<K extends PanelTool>(name: K, args: PanelToolArgs[K]): ToolResult {
     try {
       return { structuredContent: this.run(name, args) };
     } catch (error) {
-      const message =
-        error instanceof Error ? error.message : "BigBoard could not complete that request.";
-      const code = error instanceof BoardError ? error.code : "panel_error";
-      return {
-        isError: true,
-        content: [{ type: "text", text: message }],
-        structuredContent: { error: { code, message } },
-      };
+      return errorResult(error, {
+        code: "panel_error",
+        message: "BigBoard could not complete that request.",
+      });
     }
   }
 }
 
 export class FallbackBridge implements BoardBridge {
-  onLocalMode?: () => void;
+  private onLocalMode?: () => void;
   private hostAnswered = false;
   private local: LocalBoard | null = null;
   private opened: BoardSnapshot | null = null;
@@ -125,15 +127,19 @@ export class FallbackBridge implements BoardBridge {
     private readonly data: PanelDataSource,
   ) {}
 
-  connect(onResult: (result: ToolResult) => void, onTeardown?: () => void): Promise<void> {
-    return this.live.connect(result => {
-      const snapshot = boardInResult(result);
-      if (snapshot) {
-        this.opened = snapshot;
-        this.local = null;
-      }
-      onResult(result);
-    }, onTeardown);
+  connect({ onResult, onTeardown, onLocalMode }: BridgeHandlers): Promise<void> {
+    this.onLocalMode = onLocalMode;
+    return this.live.connect({
+      onResult: result => {
+        const snapshot = boardInResult(result);
+        if (snapshot) {
+          this.opened = snapshot;
+          this.local = null;
+        }
+        onResult(result);
+      },
+      onTeardown,
+    });
   }
 
   async callTool<K extends PanelTool>(name: K, args: PanelToolArgs[K]): Promise<ToolResult> {

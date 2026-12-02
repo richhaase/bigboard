@@ -1,5 +1,5 @@
-import { type Dependencies, withDefaults } from "./dependencies";
 import { BoardError } from "./errors";
+import { toPanelWorkspace } from "./panel-data";
 import {
   projectAreas,
   projectDigest,
@@ -19,7 +19,6 @@ import type {
   BoardQuery,
   BoardSnapshot,
   BoardUnchanged,
-  ConfiguredRepository,
   DiscoveredRepository,
   EvidenceResult,
   EvidenceSelection,
@@ -30,12 +29,12 @@ import type {
   SourceConfiguration,
 } from "./shared";
 import { validateQuery } from "./shared";
+import { type Dependencies, withDefaults } from "./sources/dependencies";
 import { type SourceChanges, SourceSettings } from "./sources/settings";
 import { Boards, revisionConflict, type SavedBoard } from "./store/boards";
 import { StoreDatabase, type Workspace } from "./store/database";
 import { stateDirectory } from "./store/paths";
 
-export { BoardError } from "./errors";
 export type { RefreshResult } from "./refresh/refresher";
 export { SCHEMA_VERSION, storedSchemaVersion } from "./store/database";
 
@@ -71,7 +70,7 @@ export class BoardStore {
   }
 
   sources(): SourceConfiguration {
-    return this.database.sources();
+    return this.database.configuration();
   }
 
   discover(roots: string[]): Promise<{ roots: string[]; repositories: DiscoveredRepository[] }> {
@@ -95,28 +94,7 @@ export class BoardStore {
   }
 
   panelWorkspace(): PanelWorkspace {
-    const { generation, timezone, configuration, collection } = this.database.workspace();
-    const withoutPath = ({ id, remote, defaultBranch }: ConfiguredRepository) => ({
-      id,
-      remote,
-      defaultBranch,
-    });
-    return {
-      generation,
-      timezone,
-      configuration: {
-        revision: configuration.revision,
-        repositories: configuration.repositories.map(withoutPath),
-      },
-      collection: collection && {
-        ...collection,
-        git: collection.git.map(git => ({
-          ...git,
-          repository: withoutPath(git.repository),
-          records: git.records.map(record => ({ ...record, files: [] })),
-        })),
-      },
-    };
+    return toPanelWorkspace(this.database.workspace());
   }
 
   open(boardId?: string): BoardSnapshot {
@@ -136,7 +114,7 @@ export class BoardStore {
         return {
           unchanged: true,
           snapshotId: knownSnapshotId,
-          refresh: this.database.progress(current.refresh),
+          refresh: this.database.readProgressState(current.refresh),
         };
       }
     }
@@ -150,7 +128,7 @@ export class BoardStore {
     const saved = this.boards.load(boardId);
     if (saved.revision !== expectedRevision) throw revisionConflict(saved.revision);
     const query = validateQuery({ ...saved.query, ...patch });
-    requireConfigured(this.database.sources().repositories, query.repository);
+    requireConfigured(this.database.configuration().repositories, query.repository);
     const next =
       JSON.stringify(query) === JSON.stringify(saved.query)
         ? saved

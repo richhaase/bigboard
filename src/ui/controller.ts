@@ -1,41 +1,29 @@
 import { BoardError } from "../errors";
 import type {
   ActivityRecord,
-  AreasResult,
   AreaTotal,
   BoardHighlight,
   BoardMetric,
   BoardQuery,
   BoardSnapshot,
-  BoardUnchanged,
   BoardViewMode,
-  EvidenceResult,
-  PanelTool,
-  PanelToolArgs,
-  PeopleResult,
   PersonSummary,
   SelectionContext,
 } from "../shared";
 import { OPEN_WAIT_SECONDS } from "../shared";
 import { SECOND } from "../time";
+import {
+  type BoardBridge,
+  isAreas,
+  isEvidence,
+  isPeople,
+  isUnchanged,
+  snapshotFromResult,
+  throwIfToolError,
+} from "./bridge-contract";
 
 const OPENING_GRACE_SECONDS = 15;
 export const OPENING_WAIT_MILLISECONDS = (OPEN_WAIT_SECONDS + OPENING_GRACE_SECONDS) * SECOND;
-
-export interface ToolResult {
-  isError?: boolean;
-  content?: Array<{ type: string; text?: string }>;
-  structuredContent?: unknown;
-}
-
-export interface BoardBridge {
-  connect(onResult: (result: ToolResult) => void, onTeardown?: () => void): Promise<void>;
-  callTool<K extends PanelTool>(name: K, args: PanelToolArgs[K]): Promise<ToolResult>;
-  updateContext(context: SelectionContext): Promise<void>;
-  sendMessage(text: string): Promise<void>;
-  close(): Promise<void>;
-  onLocalMode?: () => void;
-}
 
 export interface BoardViewState {
   snapshot: BoardSnapshot | null;
@@ -97,88 +85,6 @@ export function selectionContext(
   };
 }
 
-function throwIfToolError(result: ToolResult): void {
-  if (!result.isError) return;
-  const message =
-    result.content?.find(item => item.type === "text")?.text ??
-    "BigBoard could not complete the request.";
-  const error = isObject(result.structuredContent) ? result.structuredContent.error : undefined;
-  const code = isObject(error) ? error.code : undefined;
-  throw typeof code === "string" ? new BoardError(code, message) : new Error(message);
-}
-
-function isBoard(value: unknown): value is BoardSnapshot {
-  const board = value as BoardSnapshot | null | undefined;
-  return Boolean(
-    board &&
-      typeof board === "object" &&
-      typeof board.boardId === "string" &&
-      typeof board.revision === "number" &&
-      typeof board.snapshotId === "string" &&
-      Array.isArray(board.buckets) &&
-      board.query &&
-      board.scope &&
-      board.coverage &&
-      board.totals &&
-      board.configuration,
-  );
-}
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
-
-function isPage(value: Record<string, unknown>, rows: string, total: string): boolean {
-  return (
-    typeof value.snapshotId === "string" &&
-    Array.isArray(value[rows]) &&
-    typeof value[total] === "number" &&
-    (value.nextCursor === null || typeof value.nextCursor === "string")
-  );
-}
-
-function isUnchanged(value: unknown): value is BoardUnchanged {
-  return isObject(value) && value.unchanged === true && typeof value.snapshotId === "string";
-}
-
-function isAreas(value: unknown): value is AreasResult {
-  return isObject(value) && typeof value.snapshotId === "string" && Array.isArray(value.areas);
-}
-
-function isPeople(value: unknown): value is PeopleResult {
-  return isObject(value) && isPage(value, "people", "totalPeople");
-}
-
-function isEvidence(value: unknown): value is EvidenceResult {
-  return isObject(value) && isPage(value, "records", "totalRecords");
-}
-
-export function boardInResult(result: ToolResult): BoardSnapshot | undefined {
-  if (result.isError) return undefined;
-  if (isBoard(result.structuredContent)) return result.structuredContent;
-  for (const item of result.content ?? []) {
-    if (
-      item.type !== "text" ||
-      typeof item.text !== "string" ||
-      !item.text.trimStart().startsWith("{")
-    )
-      continue;
-    try {
-      const parsed: unknown = JSON.parse(item.text);
-      if (isBoard(parsed)) return parsed;
-    } catch {}
-  }
-  return undefined;
-}
-
-export function snapshotFromResult(result: ToolResult): BoardSnapshot {
-  throwIfToolError(result);
-  const value = boardInResult(result);
-  if (!value)
-    throw new Error("BigBoard returned an unreadable board. Reopen it from the conversation.");
-  return value;
-}
-
 export class BoardController {
   private state: BoardViewState = {
     snapshot: null,
@@ -226,9 +132,7 @@ export class BoardController {
     private bridge: BoardBridge,
     private pollMilliseconds = 2000,
     private openingWaitMilliseconds = OPENING_WAIT_MILLISECONDS,
-  ) {
-    bridge.onLocalMode = () => this.setState({ local: true, error: null });
-  }
+  ) {}
 
   getState = (): BoardViewState => this.state;
 
@@ -289,18 +193,19 @@ export class BoardController {
 
   async start(): Promise<void> {
     try {
-      await this.bridge.connect(
-        result => {
+      await this.bridge.connect({
+        onResult: result => {
           try {
             this.acceptSnapshot(snapshotFromResult(result));
           } catch (error) {
             this.setState({ error: this.errorMessage(error) });
           }
         },
-        () => {
+        onTeardown: () => {
           void this.destroy(false);
         },
-      );
+        onLocalMode: () => this.setState({ local: true, error: null }),
+      });
       if (this.destroyed) return;
       this.connected = true;
       if (this.state.snapshot) {
@@ -438,28 +343,22 @@ export class BoardController {
       return;
     this.boardReadSequence += 1;
     this.setState({
-      busy: true,
       sourceRefreshing: true,
       sourceRefreshPreviousId: this.state.snapshot?.refresh?.id ?? null,
-      error: null,
-      notice: null,
     });
-    try {
-      throwIfToolError(await this.bridge.callTool("refresh_sources", {}));
+    const reread = async () => {
       const snapshot = this.state.snapshot;
       if (snapshot) await this.readLatestBoard(snapshot.boardId);
-      this.setState({ notice: this.state.snapshot?.refresh ? null : "Sources refreshed." });
-    } catch (error) {
-      this.setState({ error: this.errorMessage(error) });
-      const snapshot = this.state.snapshot;
-      if (snapshot) {
-        try {
-          await this.readLatestBoard(snapshot.boardId);
-        } catch {}
-      }
-    } finally {
-      this.setState({ busy: false, sourceRefreshing: false });
-    }
+    };
+    await this.whileBusy(
+      async () => {
+        throwIfToolError(await this.bridge.callTool("refresh_sources", {}));
+        await reread();
+        this.setState({ notice: this.state.snapshot?.refresh ? null : "Sources refreshed." });
+      },
+      () => reread().catch(() => {}),
+    );
+    this.setState({ sourceRefreshing: false });
   }
 
   private async whileBusy(

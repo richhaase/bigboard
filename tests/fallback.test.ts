@@ -15,9 +15,9 @@ import {
   PANEL_DATA_OPEN,
   panelDataFromHtml,
 } from "../src/panel-data";
+import { BOARD_RESOURCE_URI } from "../src/panel-protocol";
 import {
   type ActivityRecord,
-  BOARD_RESOURCE_URI,
   type BoardSnapshot,
   type ConfiguredRepository,
   type EvidenceResult,
@@ -25,16 +25,13 @@ import {
   type PeopleResult,
   type SelectionContext,
 } from "../src/shared";
-import {
-  type BoardBridge,
-  BoardController,
-  OPENING_WAIT_MILLISECONDS,
-  type ToolResult,
-} from "../src/ui/controller";
+import { DAY } from "../src/time";
+import type { BoardBridge, ToolResult } from "../src/ui/bridge-contract";
+import { BoardController, OPENING_WAIT_MILLISECONDS } from "../src/ui/controller";
 import { FallbackBridge, LocalBoard } from "../src/ui/fallback";
+import { NOW } from "./helpers/store";
+import { waitFor } from "./helpers/wait";
 
-const DAY = 86_400_000;
-const NOW = new Date("2026-11-17T12:00:00.000Z");
 const repos: ConfiguredRepository[] = ["example/widget", "example/other"].map(id => ({
   id,
   path: `/private/clones/${id}`,
@@ -93,14 +90,6 @@ async function collected(t: TestContext, timezone = "UTC") {
   return store;
 }
 
-async function waitFor(predicate: () => boolean, description: string): Promise<void> {
-  const deadline = Date.now() + 6000;
-  while (!predicate()) {
-    if (Date.now() > deadline) throw new Error(`Timed out waiting for ${description}`);
-    await new Promise(resolve => setTimeout(resolve, 10));
-  }
-}
-
 const comparable = (snapshot: BoardSnapshot) => ({
   ...snapshot,
   snapshotId: null,
@@ -135,7 +124,13 @@ for (const timezone of ["UTC", "America/Denver", "Australia/Lord_Howe", "Pacific
           });
           revision = server.revision;
           const panel = structured<BoardSnapshot>(
-            local.callTool("update_board", { expected_revision: 1, days, repository, compare }),
+            local.callTool("update_board", {
+              board_id: opened.boardId,
+              expected_revision: 1,
+              days,
+              repository,
+              compare,
+            }),
           );
           assert.deepEqual(comparable(panel), comparable(server));
           let serverCursor: string | undefined, panelCursor: string | undefined;
@@ -145,6 +140,7 @@ for (const timezone of ["UTC", "America/Denver", "Australia/Lord_Howe", "Pacific
             });
             const actual = structured<PeopleResult>(
               local.callTool("query_people", {
+                board_id: opened.boardId,
                 snapshot_id: panel.snapshotId,
                 ...(panelCursor ? { cursor: panelCursor } : {}),
               }),
@@ -167,7 +163,11 @@ for (const timezone of ["UTC", "America/Denver", "Australia/Lord_Howe", "Pacific
               bucketStart: selection.bucket_start,
             });
             const actual = structured<EvidenceResult>(
-              local.callTool("query_evidence", { snapshot_id: panel.snapshotId, ...selection }),
+              local.callTool("query_evidence", {
+                board_id: opened.boardId,
+                snapshot_id: panel.snapshotId,
+                ...selection,
+              }),
             );
             assert.equal(actual.totalRecords, expected.totalRecords);
             assert.deepEqual(
@@ -182,18 +182,29 @@ test("an unsaved local view never reuses a saved snapshot identity", async t => 
   const store = await collected(t);
   const opened = await store.open();
   const local = new LocalBoard(opened, store.panelWorkspace());
+  const update = { board_id: opened.boardId, expected_revision: opened.revision };
   assert.equal(
-    structured<BoardSnapshot>(local.callTool("read_board", {})).snapshotId,
+    structured<BoardSnapshot>(local.callTool("read_board", { board_id: opened.boardId }))
+      .snapshotId,
     opened.snapshotId,
   );
-  const changed = structured<BoardSnapshot>(local.callTool("update_board", { days: 14 }));
+  const changed = structured<BoardSnapshot>(
+    local.callTool("update_board", { ...update, days: 14 }),
+  );
   assert.equal(changed.unsaved, true);
   assert.notEqual(changed.snapshotId, opened.snapshotId);
-  assert.equal(local.callTool("query_people", { snapshot_id: opened.snapshotId }).isError, true);
-  assert.equal(local.callTool("update_board", { repository: "example/missing" }).isError, true);
+  assert.equal(
+    local.callTool("query_people", { board_id: opened.boardId, snapshot_id: opened.snapshotId })
+      .isError,
+    true,
+  );
+  assert.equal(
+    local.callTool("update_board", { ...update, repository: "example/missing" }).isError,
+    true,
+  );
   assert.equal(local.callTool("refresh_sources", {}).isError, true);
   assert.equal(
-    structured<BoardSnapshot>(local.callTool("update_board", { days: 7 })).snapshotId,
+    structured<BoardSnapshot>(local.callTool("update_board", { ...update, days: 7 })).snapshotId,
     opened.snapshotId,
   );
 });
@@ -233,7 +244,9 @@ test("oversized panel history keeps the most recent days that fit and says so", 
   assert.ok(trimmed.collection!.since > workspace.collection!.since);
   const opened = await store.open();
   const local = new LocalBoard(opened, trimmed);
-  const wide = structured<BoardSnapshot>(local.callTool("update_board", { days: 90 }));
+  const wide = structured<BoardSnapshot>(
+    local.callTool("update_board", { board_id: opened.boardId, expected_revision: 1, days: 90 }),
+  );
   assert.equal(wide.historyStart, trimmed.collection!.since);
   assert.equal(wide.configuration.needsRefresh, false);
   assert.match(wide.coverage.note, /Ask your agent for earlier commits/);
@@ -241,7 +254,7 @@ test("oversized panel history keeps the most recent days that fit and says so", 
 
 function bridgeFor(opened: BoardSnapshot, call: BoardBridge["callTool"]): BoardBridge {
   return {
-    connect: async onResult => onResult({ structuredContent: opened }),
+    connect: async ({ onResult }) => onResult({ structuredContent: opened }),
     callTool: call,
     updateContext: async () => {},
     sendMessage: async () => {},
@@ -266,10 +279,12 @@ test("only a host that has never answered falls back to local data", async t => 
   ]) {
     const bridge = new FallbackBridge(bridgeFor(opened, refuse), data);
     let announced = 0;
-    bridge.onLocalMode = () => {
-      announced += 1;
-    };
-    await bridge.connect(() => {});
+    await bridge.connect({
+      onResult: () => {},
+      onLocalMode: () => {
+        announced += 1;
+      },
+    });
     const results = await Promise.all([
       bridge.callTool("read_board", read),
       bridge.callTool("query_people", {
@@ -288,7 +303,7 @@ test("only a host that has never answered falls back to local data", async t => 
     }),
     data,
   );
-  await bridge.connect(() => {});
+  await bridge.connect({ onResult: () => {} });
   await bridge.callTool("read_board", read);
   healthy = false;
   await assert.rejects(bridge.callTool("read_board", read), /offline/);
@@ -301,7 +316,7 @@ test("only a host that has never answered falls back to local data", async t => 
     bridgeFor(opened, async () => toolError),
     data,
   );
-  await answered.connect(() => {});
+  await answered.connect({ onResult: () => {} });
   assert.deepEqual(
     await answered.callTool("query_people", {
       board_id: opened.boardId,
@@ -323,7 +338,7 @@ test("a stale panel reloads newer data and otherwise explains how to reopen", as
     embedded: () => stale,
     reload: async () => store.panelWorkspace(),
   });
-  await reloading.connect(() => {});
+  await reloading.connect({ onResult: () => {} });
   assert.equal(
     structured<BoardSnapshot>(await reloading.callTool("read_board", { board_id: opened.boardId }))
       .snapshotId,
@@ -339,7 +354,7 @@ test("a stale panel reloads newer data and otherwise explains how to reopen", as
       embedded: () => stale,
       reload,
     });
-    await blocked.connect(() => {});
+    await blocked.connect({ onResult: () => {} });
     await assert.rejects(
       blocked.callTool("read_board", { board_id: opened.boardId }),
       /reopen BigBoard/,
@@ -349,7 +364,7 @@ test("a stale panel reloads newer data and otherwise explains how to reopen", as
     embedded: () => null,
     reload: async () => null,
   });
-  await absent.connect(() => {});
+  await absent.connect({ onResult: () => {} });
   await assert.rejects(
     absent.callTool("read_board", { board_id: opened.boardId }),
     /Method not found/,
@@ -602,7 +617,7 @@ async function undelivered(
   let deliver: (result: ToolResult) => void = () => {};
   const bridge: BoardBridge = {
     ...bridgeFor(opened, async () => ({ structuredContent: opened })),
-    connect: async onResult => {
+    connect: async ({ onResult }) => {
       deliver = onResult;
     },
     sendMessage,
@@ -618,7 +633,11 @@ test("a board that arrives within the wait or after teardown never asks to reope
   prompt.deliver({ structuredContent: prompt.opened });
   const closed = await undelivered(t, 20);
   await closed.controller.destroy();
-  await new Promise(resolve => setTimeout(resolve, 60));
+  const sentinel = await undelivered(t, 20);
+  await waitFor(
+    () => sentinel.controller.getState().phase === "overdue",
+    "a later controller with the same wait to pass its deadline",
+  );
   assert.equal(prompt.controller.getState().phase, "ready");
   assert.equal(closed.controller.getState().phase, "waiting");
   await prompt.controller.requestReopen();

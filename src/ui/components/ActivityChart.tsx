@@ -8,9 +8,9 @@ import {
   INTERVAL_TEXT,
   intervalLabel,
   measure,
-  moment,
   priorMeasure,
   signed,
+  timeLabel,
   trend,
 } from "../format";
 
@@ -208,7 +208,7 @@ export function ActivityChart({
               aria-hidden="true"
             >
               <p className="tooltip-title">
-                {moment(hovered.start, timezone)} – {moment(hovered.end, timezone)}
+                {timeLabel(hovered.start, timezone)} – {timeLabel(hovered.end, timezone)}
               </p>
               <p>
                 <strong>{count.format(hovered.commits)}</strong>{" "}
@@ -230,7 +230,7 @@ export function ActivityChart({
               </p>
               {comparing && hovered.previousCommits !== null && hovered.previousStart && (
                 <p className="tooltip-muted">
-                  Previous interval began {moment(hovered.previousStart, timezone)}
+                  Previous interval began {timeLabel(hovered.previousStart, timezone)}
                 </p>
               )}
             </div>

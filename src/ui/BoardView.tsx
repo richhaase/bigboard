@@ -62,9 +62,25 @@ export function BoardView({ controller }: { controller: BoardController }) {
                       selected={state.selectedBucket}
                       onSelect={start => void controller.selectBucket(start)}
                     />
-                    <Highlights {...shell} board={board} />
-                    <RepositoryBreakdown {...shell} board={board} />
-                    <AreaBreakdown {...shell} board={board} />
+                    <Highlights
+                      highlights={board.highlights}
+                      busy={state.busy}
+                      label={view.label}
+                      onShow={highlight => void controller.showHighlight(highlight)}
+                    />
+                    <RepositoryBreakdown
+                      totals={view.repositoryTotals}
+                      selected={board.query.repository}
+                      heatMax={view.heatMax}
+                      busy={state.busy}
+                      onChoose={repository => void controller.changeQuery({ repository })}
+                    />
+                    <AreaBreakdown
+                      areas={state.areas}
+                      sampled={state.areasSampled}
+                      allRepositories={board.query.repository === "all"}
+                      areaMax={view.areaMax}
+                    />
                   </>
                 ) : (
                   <PeopleView {...shell} board={board} />

@@ -1,7 +1,7 @@
 import { closeActivityEvidence, closePersonEvidence } from "../focus";
-import { moment } from "../format";
+import { timeLabel } from "../format";
 import type { ViewProps } from "../view-model";
-import { CommitRow, SelectionAction } from "./parts";
+import { CommitRow, SelectionAction } from "./Parts";
 
 export function DetailPane(props: ViewProps) {
   const { controller, state } = props;
@@ -29,7 +29,7 @@ export function DetailPane(props: ViewProps) {
             </button>
           </div>
           <p className="selection-interval">
-            {moment(selectedBucket.start, timezone)} – {moment(selectedBucket.end, timezone)}
+            {timeLabel(selectedBucket.start, timezone)} – {timeLabel(selectedBucket.end, timezone)}
           </p>
           <p className="detail-count">
             {selectedBucket.commits}

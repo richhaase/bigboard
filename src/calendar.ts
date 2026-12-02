@@ -10,7 +10,7 @@ export interface Period {
   previousSince: string;
   previousUntil: string;
 }
-export interface Edge {
+export interface Span {
   start: string;
   end: string;
 }
@@ -128,22 +128,22 @@ function onePeriodEarlier(instant: number, days: number, timezone: string): numb
   return days === 1 ? instant - 24 * HOUR : shiftDays(instant, timezone, -days);
 }
 
-export function previousEdge(edge: Edge, days: number, timezone: string): Edge {
+export function previousSpan(edge: Span, days: number, timezone: string): Span {
   return {
     start: iso(onePeriodEarlier(Date.parse(edge.start), days, timezone)),
     end: iso(onePeriodEarlier(Date.parse(edge.end), days, timezone)),
   };
 }
 
-export function calendarEdges(
+export function bucketSpans(
   since: string,
   until: string,
   interval: BucketInterval,
   timezone: string,
-): Edge[] {
+): Span[] {
   const first = Date.parse(since),
     last = Date.parse(until);
-  const edges: Edge[] = [];
+  const edges: Span[] = [];
   const next = (start: number) =>
     interval === "hour"
       ? startOfHour(start, timezone) + HOUR
@@ -158,7 +158,7 @@ export function calendarEdges(
   return edges;
 }
 
-export function edgeIndex(edges: Edge[], timestamp: string): number {
+export function spanIndex(edges: Span[], timestamp: string): number {
   let low = 0,
     high = edges.length - 1;
   while (low <= high) {
@@ -186,7 +186,7 @@ export function dateLabel(instant: string, timezone = "UTC"): string {
   }).format(new Date(instant));
 }
 
-export function localMoment(instant: string, timezone: string): string {
+export function dateTimeLabel(instant: string, timezone: string): string {
   return new Intl.DateTimeFormat("en-US", {
     timeZone: timezone,
     month: "short",

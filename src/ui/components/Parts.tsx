@@ -1,6 +1,6 @@
 import type { ActivityRecord } from "../../shared";
 import type { BoardController } from "../controller";
-import { count, githubLink, moment, percentChange, signed, trend } from "../format";
+import { count, githubLink, percentChange, signed, timeLabel, trend } from "../format";
 
 export function CommitRow({ record, timezone }: { record: ActivityRecord; timezone: string }) {
   return (
@@ -14,7 +14,7 @@ export function CommitRow({ record, timezone }: { record: ActivityRecord; timezo
         <div>
           <span className="repository-name">{record.repository}</span>
           <span>{record.contributor}</span>
-          <time dateTime={record.timestamp}>{moment(record.timestamp, timezone)}</time>
+          <time dateTime={record.timestamp}>{timeLabel(record.timestamp, timezone)}</time>
         </div>
       </div>
       <div className="record-numbers">
