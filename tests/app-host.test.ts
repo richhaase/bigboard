@@ -523,7 +523,7 @@ async function panel(
       initialized &&
       (options.waitForInitialContext === false
         ? Boolean(guest?.window.document.querySelector('nav[aria-label="Board views"]'))
-        : contexts.length > 0 ||
+        : (contexts.length > 0 && Boolean(guest?.window.document.querySelector(".toolbar"))) ||
           (contextSupport === "none" &&
             Boolean(guest?.window.document.querySelector('[role="alert"]')))),
     "MCP Apps handshake and initial context",
