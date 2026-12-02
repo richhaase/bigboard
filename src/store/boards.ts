@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { BoardError } from "../errors";
-import { type BoardQuery, type ProjectedBoard, validateQuery } from "../shared";
-import type { Clock } from "../time";
+import { BoardError } from "../core/errors";
+import { type BoardQuery, type ProjectedBoard, validateQuery } from "../core/shared";
+import type { Clock } from "../core/time";
 import type { StoreDatabase } from "./database";
 import { readBoard, type StoredBoard } from "./schemas";
 

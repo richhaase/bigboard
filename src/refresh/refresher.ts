@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { BoardError, describeError } from "../errors";
-import { projectCoverage } from "../projection";
+import { BoardError, describeError } from "../core/errors";
+import { projectCoverage } from "../core/projection";
 import {
   COLLECTION_DAYS,
   type CollectedWorkspace,
@@ -8,12 +8,12 @@ import {
   type GitCollectionResult,
   type RefreshProgress,
   type SourceConfiguration,
-} from "../shared";
+} from "../core/shared";
+import { DAY, SECOND } from "../core/time";
 import type { Dependencies } from "../sources/dependencies";
 import { emptyCollection } from "../sources/git";
 import { mapLimited } from "../sources/pool";
 import type { StoreDatabase } from "../store/database";
-import { DAY, SECOND } from "../time";
 import type { Fetcher } from "./fetch";
 import { notify, type ProgressListener, ProgressReporter } from "./progress";
 

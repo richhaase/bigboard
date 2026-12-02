@@ -7,10 +7,10 @@ import {
   RETRY_AFTER_FAILURE_MINUTES,
   type RefreshProgress,
   type SourceConfiguration,
-} from "../shared";
+} from "../core/shared";
+import { HOUR, MINUTE, SECOND } from "../core/time";
 import type { Dependencies } from "../sources/dependencies";
 import type { StoreDatabase } from "../store/database";
-import { HOUR, MINUTE, SECOND } from "../time";
 import type { Fetcher } from "./fetch";
 import type { OpenTimeCheck, Probes, Refresher } from "./refresher";
 

@@ -14,8 +14,8 @@ import {
   PANEL_DATA_CLOSE,
   PANEL_DATA_OPEN,
   panelDataFromHtml,
-} from "../src/panel-data";
-import { BOARD_RESOURCE_URI } from "../src/panel-protocol";
+} from "../src/core/panel-data";
+import { BOARD_RESOURCE_URI } from "../src/core/panel-protocol";
 import {
   type ActivityRecord,
   type BoardSnapshot,
@@ -24,8 +24,8 @@ import {
   PERIOD_DAYS,
   type PeopleResult,
   type SelectionContext,
-} from "../src/shared";
-import { DAY } from "../src/time";
+} from "../src/core/shared";
+import { DAY } from "../src/core/time";
 import type { BoardBridge, ToolResult } from "../src/ui/bridge-contract";
 import { BoardController, OPENING_WAIT_MILLISECONDS } from "../src/ui/controller";
 import { FallbackBridge, LocalBoard } from "../src/ui/fallback";

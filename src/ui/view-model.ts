@@ -4,7 +4,7 @@ import type {
   BucketInterval,
   PersonSummary,
   RepositoryTotal,
-} from "../shared";
+} from "../core/shared";
 import type { BoardController, BoardViewState } from "./controller";
 import { intervalLabel } from "./format";
 

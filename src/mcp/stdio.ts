@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { BoardStore } from "./board-store";
+import { BoardStore } from "../board-store";
 import { createBigboardServer } from "./server";
 
 async function stop(server: McpServer, store: BoardStore): Promise<void> {

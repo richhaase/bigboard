@@ -13,13 +13,13 @@ import {
   symlinkSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { promisify } from "node:util";
-import { SCHEMA_VERSION, storedSchemaVersion } from "./board-store";
-import { BoardError } from "./errors";
-import { APP_VERSION, byCodeUnit } from "./shared";
-import { absoluteEnvironmentPath, xdgDirectory } from "./store/paths";
-import { MINUTE } from "./time";
+import { SCHEMA_VERSION, storedSchemaVersion } from "../board-store";
+import { BoardError } from "../core/errors";
+import { APP_VERSION, byCodeUnit } from "../core/shared";
+import { MINUTE } from "../core/time";
+import { absoluteEnvironmentPath, xdgDirectory } from "../store/paths";
 
 const REGISTRATION_TIMEOUT = MINUTE;
 
@@ -83,7 +83,10 @@ function dataDirectory(): string {
   return join(xdgDirectory("XDG_DATA_HOME", ".local", "share"), "bigboard");
 }
 function packageRoot(): string {
-  return join(__dirname, "..");
+  for (let directory = __dirname; ; directory = dirname(directory)) {
+    if (existsSync(join(directory, "skills"))) return directory;
+    if (dirname(directory) === directory) return join(__dirname, "..");
+  }
 }
 export function serverCommand(): string[] {
   const wrapper = absoluteEnvironmentPath("BIGBOARD_COMMAND");

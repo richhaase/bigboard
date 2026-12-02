@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { BoardError } from "../src/errors";
+import { BoardError } from "../src/core/errors";
 import {
   generationOfSnapshot,
   projectCoverage,
@@ -11,8 +11,8 @@ import {
   projectSnapshot,
   requireConfigured,
   snapshotIdFor,
-} from "../src/projection";
-import type { PanelWorkspace } from "../src/shared";
+} from "../src/core/projection";
+import type { PanelWorkspace } from "../src/core/shared";
 import { withDefaults } from "../src/sources/dependencies";
 import { SourceSettings } from "../src/sources/settings";
 import { Boards } from "../src/store/boards";

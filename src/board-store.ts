@@ -1,5 +1,5 @@
-import { BoardError } from "./errors";
-import { toPanelWorkspace } from "./panel-data";
+import { BoardError } from "./core/errors";
+import { toPanelWorkspace } from "./core/panel-data";
 import {
   projectAreas,
   projectDigest,
@@ -8,11 +8,7 @@ import {
   projectSnapshot,
   requireConfigured,
   snapshotIdFor,
-} from "./projection";
-import { Fetcher } from "./refresh/fetch";
-import { Freshness } from "./refresh/freshness";
-import type { ProgressListener } from "./refresh/progress";
-import { Refresher, type RefreshResult } from "./refresh/refresher";
+} from "./core/projection";
 import type {
   ActivityDigest,
   AreasResult,
@@ -27,8 +23,12 @@ import type {
   PeopleResult,
   ScopeQuery,
   SourceConfiguration,
-} from "./shared";
-import { validateQuery } from "./shared";
+} from "./core/shared";
+import { validateQuery } from "./core/shared";
+import { Fetcher } from "./refresh/fetch";
+import { Freshness } from "./refresh/freshness";
+import type { ProgressListener } from "./refresh/progress";
+import { Refresher, type RefreshResult } from "./refresh/refresher";
 import { type Dependencies, withDefaults } from "./sources/dependencies";
 import { type SourceChanges, SourceSettings } from "./sources/settings";
 import { Boards, revisionConflict, type SavedBoard } from "./store/boards";

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { dateLabel } from "../src/calendar";
-import type { ActivityBucket, BoardHighlight } from "../src/shared";
-import { ago } from "../src/time";
+import { dateLabel } from "../src/core/calendar";
+import type { ActivityBucket, BoardHighlight } from "../src/core/shared";
+import { ago } from "../src/core/time";
 import {
   axisLabel,
   columnName,

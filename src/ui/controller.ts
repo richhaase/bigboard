@@ -1,4 +1,4 @@
-import { BoardError } from "../errors";
+import { BoardError } from "../core/errors";
 import type {
   ActivityRecord,
   AreaTotal,
@@ -9,9 +9,9 @@ import type {
   BoardViewMode,
   PersonSummary,
   SelectionContext,
-} from "../shared";
-import { OPEN_WAIT_SECONDS } from "../shared";
-import { SECOND } from "../time";
+} from "../core/shared";
+import { OPEN_WAIT_SECONDS } from "../core/shared";
+import { SECOND } from "../core/time";
 import {
   type BoardBridge,
   isAreas,

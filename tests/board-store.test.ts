@@ -4,16 +4,16 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { type TestContext, test } from "node:test";
-import { digestText } from "../src/agent-text";
 import { BoardStore, SCHEMA_VERSION } from "../src/board-store";
-import { BoardError, describeError } from "../src/errors";
+import { BoardError, describeError } from "../src/core/errors";
 import type {
   ActivityRecord,
   ConfiguredRepository,
   GitCollectionResult,
   RefreshProgress,
-} from "../src/shared";
-import { DAY } from "../src/time";
+} from "../src/core/shared";
+import { DAY } from "../src/core/time";
+import { digestText } from "../src/mcp/agent-text";
 import { NOW } from "./helpers/store";
 import { waitFor } from "./helpers/wait";
 

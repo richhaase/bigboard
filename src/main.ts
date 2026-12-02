@@ -1,6 +1,6 @@
-import { COMMANDS, runCommand } from "./cli";
-import { runMcp } from "./mcp";
-import { APP_VERSION } from "./shared";
+import { APP_VERSION } from "./core/shared";
+import { runMcp } from "./mcp/stdio";
+import { COMMANDS, runCommand } from "./terminal/cli";
 
 const USAGE = `Usage: bigboard <command> [options]
 

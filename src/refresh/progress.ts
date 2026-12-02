@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import type { RefreshProgress } from "../shared";
+import type { RefreshProgress } from "../core/shared";
+import type { Clock } from "../core/time";
 import type { StoreDatabase } from "../store/database";
-import type { Clock } from "../time";
 
 export type ProgressListener = (progress: RefreshProgress) => void;
 

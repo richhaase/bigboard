@@ -1,11 +1,11 @@
-import { BoardError, errorResult } from "../errors";
+import { BoardError, errorResult } from "../core/errors";
 import {
   type PanelTool,
   type PanelToolArgs,
   toEvidenceSelection,
   toPeoplePage,
   toQueryPatch,
-} from "../panel-protocol";
+} from "../core/panel-protocol";
 import {
   generationOfSnapshot,
   projectEvidence,
@@ -13,7 +13,7 @@ import {
   projectSnapshot,
   requireConfigured,
   snapshotIdFor,
-} from "../projection";
+} from "../core/projection";
 import {
   type BoardQuery,
   type BoardSnapshot,
@@ -21,7 +21,7 @@ import {
   type ProjectedBoard,
   type SelectionContext,
   validateQuery,
-} from "../shared";
+} from "../core/shared";
 import {
   type BoardBridge,
   type BridgeHandlers,

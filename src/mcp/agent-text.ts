@@ -1,12 +1,12 @@
-import { dateTimeLabel, zoneLabel } from "./calendar";
-import { progressSentence } from "./refresh/progress";
+import { dateTimeLabel, zoneLabel } from "../core/calendar";
 import {
   type ActivityDigest,
   type BoardSnapshot,
   type EvidenceResult,
   MAX_EVIDENCE_FILES,
   type PeopleResult,
-} from "./shared";
+} from "../core/shared";
+import { progressSentence } from "../refresh/progress";
 
 function plural(value: number, noun: string, many = `${noun}s`): string {
   return `${value} ${value === 1 ? noun : many}`;

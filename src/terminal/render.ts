@@ -1,7 +1,6 @@
 import { basename, dirname } from "node:path";
 import type { RefreshResult } from "../board-store";
-import { dateLabel, zoneLabel } from "../calendar";
-import type { DoctorReport, InstallReport, Registration, SkillLink } from "../install";
+import { dateLabel, zoneLabel } from "../core/calendar";
 import type {
   ActivityDigest,
   BoardMetric,
@@ -9,8 +8,9 @@ import type {
   PeopleResult,
   RepositoryCoverage,
   SourceConfiguration,
-} from "../shared";
-import { ago } from "../time";
+} from "../core/shared";
+import { ago } from "../core/time";
+import type { DoctorReport, InstallReport, Registration, SkillLink } from "./install";
 import {
   bar,
   homeRelative,

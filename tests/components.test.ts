@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { BoardSnapshot, RefreshProgress } from "../src/shared";
+import type { BoardSnapshot, RefreshProgress } from "../src/core/shared";
 import type { BoardBridge } from "../src/ui/bridge-contract";
 import { ActivityChart } from "../src/ui/components/ActivityChart";
 import { AreaBreakdown, Highlights, RepositoryBreakdown } from "../src/ui/components/ActivityView";

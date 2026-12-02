@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { BoardError } from "../errors";
-import type { CollectedWorkspace, RefreshProgress, SourceConfiguration } from "../shared";
+import { BoardError } from "../core/errors";
+import type { CollectedWorkspace, RefreshProgress, SourceConfiguration } from "../core/shared";
 
 const repository = z.object({
   id: z.string(),

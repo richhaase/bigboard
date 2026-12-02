@@ -1,8 +1,8 @@
 import { parseArgs } from "node:util";
-import { BoardStore } from "./board-store";
-import { describeError } from "./errors";
+import { BoardStore } from "../board-store";
+import { describeError } from "../core/errors";
+import { progressSentence } from "../refresh/progress";
 import { doctor, install } from "./install";
-import { progressSentence } from "./refresh/progress";
 import {
   renderDoctor,
   renderError,
@@ -12,8 +12,8 @@ import {
   renderRefresh,
   renderSources,
   renderSummary,
-} from "./terminal/render";
-import { type Screen, screenFor } from "./terminal/style";
+} from "./render";
+import { type Screen, screenFor } from "./style";
 
 export const COMMANDS = ["summary", "people", "sources", "refresh", "install", "doctor"] as const;
 type Command = (typeof COMMANDS)[number];
