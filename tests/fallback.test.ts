@@ -66,7 +66,7 @@ async function collected(t: TestContext, timezone = "UTC") {
   const store = new BoardStore(directory, {
     now: () => NOW,
     timezone: () => timezone,
-    fetchRepository: async () => true,
+    fetchRepository: async () => null,
     probeRepository: async () => ({ head: "a".repeat(40), fetchedAt: null }),
     describeRepository: async path => repos.find(repo => repo.path === path)!,
     collectGitHistory: async repository => ({

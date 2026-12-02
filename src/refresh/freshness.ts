@@ -107,7 +107,7 @@ export class Freshness {
     const unattempted = {
       probes,
       fetchAttempted: new Set<string>(),
-      fetchFailed: new Set<string>(),
+      fetchFailed: new Map<string, string>(),
     };
     if (!this.fetcher.enabled(configuration)) return unattempted;
     const now = this.deps.now().getTime();
@@ -144,7 +144,9 @@ export class Freshness {
         !found ||
         (collected.head !== null && collected.head !== found.head) ||
         (collected.fetchedAt ?? null) !== found.fetchedAt ||
-        (fetchAttempted.has(repo.id) && fetchFailed.has(repo.id) !== Boolean(collected.fetchFailed))
+        (fetchAttempted.has(repo.id) &&
+          (fetchFailed.get(repo.id) ?? null) !==
+            (collected.fetchFailed ? (collected.fetchError ?? "") : null))
       );
     });
   }

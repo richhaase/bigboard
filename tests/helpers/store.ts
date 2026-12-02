@@ -44,7 +44,7 @@ export async function collectedStore(
     now: () => NOW,
     timezone: () => "UTC",
     autoRefresh: () => false,
-    fetchRepository: async () => true,
+    fetchRepository: async () => null,
     probeRepository: async () => ({ head: "a".repeat(40), fetchedAt: null }),
     describeRepository: async path => {
       const found = REPOSITORIES.find(repo => repo.path === path);

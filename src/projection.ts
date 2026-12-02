@@ -108,6 +108,7 @@ export function projectCoverage(
     return {
       fetchedAt: git.fetchedAt ?? null,
       ...(git.fetchFailed ? { fetchFailed: true } : {}),
+      ...(git.fetchFailed && git.fetchError ? { fetchError: git.fetchError } : {}),
       repository: repo.id,
       head: git.head,
       ref: git.ref,

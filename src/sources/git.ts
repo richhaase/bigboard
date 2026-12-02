@@ -31,6 +31,8 @@ const MAX_NATIVE_SETTINGS = MEGABYTE;
 const MAX_NATIVE_SELECTION = 2000;
 const MAX_NATIVE_ROOTS = 100;
 const NUMSTAT_BATCH = 100;
+const MAX_STDERR = 4096;
+const MAX_REASON = 300;
 const OID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const SKIPPED = new Set([
   "node_modules",
@@ -100,20 +102,35 @@ interface GitOptions {
   detached?: boolean;
 }
 
+export class GitCommandError extends Error {
+  constructor(
+    message: string,
+    readonly detail: string,
+    readonly timedOut: boolean,
+    readonly exitCode: number | null,
+  ) {
+    super(message);
+  }
+}
+
 function runGit(
   args: string[],
   { signal, input, timeout = GIT_TIMEOUT, environment = {}, detached = false }: GitOptions = {},
 ): Promise<string> {
   return new Promise((resolveOutput, reject) => {
-    const failure = () =>
+    const limit = AbortSignal.timeout(timeout);
+    let stderr = "";
+    const failure = (exitCode: number | null = null) =>
       reject(
-        new Error(
+        new GitCommandError(
           signal?.aborted
             ? "Git collection was cancelled."
             : "The local Git command could not complete.",
+          stderr,
+          limit.aborted && !signal?.aborted,
+          exitCode,
         ),
       );
-    const limit = AbortSignal.timeout(timeout);
     const child = spawn(
       "git",
       [
@@ -130,7 +147,7 @@ function runGit(
       {
         signal: signal ? AbortSignal.any([signal, limit]) : limit,
         detached,
-        stdio: ["pipe", "pipe", "ignore"],
+        stdio: ["pipe", "pipe", "pipe"],
         env: gitEnvironment(environment),
       },
     );
@@ -141,11 +158,14 @@ function runGit(
       if (size > MAX_OUTPUT) child.kill();
       else chunks.push(chunk);
     });
-    child.on("error", failure);
+    child.stderr.on("data", (chunk: Buffer) => {
+      stderr = (stderr + chunk.toString("utf8")).slice(-MAX_STDERR);
+    });
+    child.on("error", () => failure());
     child.on("close", code =>
       code === 0 && size <= MAX_OUTPUT
         ? resolveOutput(Buffer.concat(chunks).toString("utf8"))
-        : failure(),
+        : failure(code),
     );
     child.stdin.on("error", () => {});
     child.stdin.end(input);
@@ -551,13 +571,55 @@ export async function probeRepository(
   }
 }
 
+export function scrubGitMessage(text: string, paths: Array<string | undefined>): string {
+  let value = [...text]
+    .filter(character => {
+      const code = character.codePointAt(0) ?? 0;
+      return code === 10 || (code >= 32 && code !== 127);
+    })
+    .join("");
+  const known = paths.filter((path): path is string => Boolean(path));
+  for (const path of known.sort((a, b) => b.length - a.length))
+    value = value.split(path).join("the clone");
+  value = value.replace(/(^|[\s'"(=])\/[^\s'")]+/g, "$1a local path");
+  const lines = value
+    .split("\n")
+    .map(line => line.trim())
+    .filter(Boolean);
+  const hint = lines.findIndex(line => line.startsWith("Please make sure"));
+  const reported = (hint < 0 ? lines : lines.slice(0, hint)).slice(-2).join(" ");
+  return reported.length > MAX_REASON ? `${reported.slice(0, MAX_REASON - 1)}…` : reported;
+}
+
+function fetchFailure(
+  error: unknown,
+  signal: AbortSignal | undefined,
+  paths: Array<string | undefined>,
+): string {
+  if (signal?.aborted) return "The fetch was stopped before it finished.";
+  if (!(error instanceof GitCommandError)) return "The clone could not be read.";
+  if (error.timedOut) return "Git did not finish in time.";
+  const detail = scrubGitMessage(error.detail, paths);
+  if (detail) return `Git reported: ${detail}`;
+  return error.exitCode === null
+    ? "Git could not run."
+    : `Git exited with status ${error.exitCode}.`;
+}
+
+const UNSAFE_FETCH =
+  "The clone's own Git configuration sets options BigBoard will not fetch with, such as an SSH or askpass command, credentials, a proxy, or URL rewrites.";
+const REMOTE_REFUSED =
+  "The clone's remote URL is not the configured GitHub repository over HTTPS or SSH.";
+
 export async function fetchRepository(
   repository: ConfiguredRepository,
   signal?: AbortSignal,
-): Promise<boolean> {
+): Promise<string | null> {
+  let common: string | undefined;
   try {
-    if (await cloneMismatch(repository, signal)) return false;
-    const common = await gitDirectory(repository.path, signal);
+    const mismatch = await cloneMismatch(repository, signal);
+    if (mismatch) return mismatch;
+    common = await gitDirectory(repository.path, signal);
     const git = [`--git-dir=${common}`];
     const scoped = await runGit([...git, "config", "--list", "--show-scope", "--name-only"], {
       signal,
@@ -566,9 +628,10 @@ export async function fetchRepository(
       const [scope, key] = line.split("\t");
       return (scope === "local" || scope === "worktree") && UNSAFE_LOCAL_CONFIG.test(key ?? "");
     });
-    if (unsafe) return false;
+    if (unsafe) return UNSAFE_FETCH;
     const url = (await runGit([...git, "remote", "get-url", repository.remote], { signal })).trim();
-    if (githubRepository(url) !== repository.id || /^(?:http|git):/i.test(url)) return false;
+    if (githubRepository(url) !== repository.id || /^(?:http|git):/i.test(url))
+      return REMOTE_REFUSED;
     const ownSsh =
       process.env.GIT_SSH_COMMAND ||
       process.env.GIT_SSH ||
@@ -622,9 +685,9 @@ export async function fetchRepository(
         detached: true,
       },
     );
-    return true;
-  } catch {
-    return false;
+    return null;
+  } catch (error) {
+    return fetchFailure(error, signal, [repository.path, common]);
   }
 }
 

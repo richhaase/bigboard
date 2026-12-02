@@ -172,8 +172,10 @@ maintenance. Git hooks never run for BigBoard's commands.
   fetch every clone. A refresh that joins a collection already running
   reports `joined: true` and reflects whatever that collection fetched.
 - **When a fetch fails:** the clone keeps its last fetched history. It is
-  marked in the board's coverage (`fetchFailed`) and named in the refresh
-  result's `notFetched`.
+  marked in the board's coverage (`fetchFailed`) with the reason
+  (`fetchError`), and named in the refresh result's `notFetched`. The reason
+  is either BigBoard's own refusal or the last lines Git printed, with local
+  paths and control characters removed, up to 300 characters.
 - **Clones BigBoard declines to fetch:** a clone whose own Git configuration,
   as opposed to your user-level configuration, sets an SSH or askpass
   command, credential helper, proxy, URL rewrite, bundle URI, or any

@@ -530,9 +530,17 @@ export function renderSources(
   const gaps = board.coverage.repositories.filter(
     repo => repo.head && repo.errors.length && !(repo.historyComplete && repo.linesComplete),
   );
-  if (gaps.length)
+  const unfetched = board.coverage.repositories.filter(repo => repo.fetchFailed);
+  if (gaps.length || unfetched.length)
     out.push(
       "",
+      ...unfetched.map(repo =>
+        paint(
+          screen,
+          `✗ ${name(repo.repository)}: the last fetch failed.${repo.fetchError ? ` ${repo.fetchError}` : ""}`,
+          "red",
+        ),
+      ),
       ...gaps.map(repo =>
         paint(screen, `! ${name(repo.repository)}: ${repo.errors.join(" ")}`, "yellow"),
       ),

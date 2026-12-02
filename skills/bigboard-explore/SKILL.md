@@ -50,8 +50,9 @@ Opening does not fetch or collect when the server runs with
 was cancelled, and it does not fetch when fetching is off. So check before
 calling a board current: `collectedAt` is the collection time, and each entry
 in `coverage.repositories` has `fetchedAt`, the last recorded fetch, and
-`fetchFailed: true` when the last fetch did not succeed. Say so when a failed
-fetch, or one more than seven days old, makes recent counts unreliable.
+`fetchFailed: true` when the last fetch did not succeed, usually with
+`fetchError` saying why. Say so when a failed fetch, or one more than seven
+days old, makes recent counts unreliable, and pass on the reason.
 
 Call `refresh_sources` when fresh history is requested, allowing up to 150
 seconds. A refresh it starts fetches every clone's default branch into its

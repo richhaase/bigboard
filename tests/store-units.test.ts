@@ -113,14 +113,14 @@ test("saved boards detect stale writers and drop filters for removed repositorie
 test("the fetcher honours both off switches and records failed and skipped clones", async () => {
   let enabled = true;
   const outcomes = new Map([
-    [REPOSITORIES[0].id, true],
-    [REPOSITORIES[1].id, false],
+    [REPOSITORIES[0].id, null],
+    [REPOSITORIES[1].id, "Git did not finish in time."],
   ]);
   const fetcher = new Fetcher({
     ...clock,
     fetchEnabled: () => enabled,
     fetchRepository: async (repository: ConfiguredRepository) =>
-      outcomes.get(repository.id) ?? false,
+      outcomes.get(repository.id) ?? null,
   });
   const configuration = { revision: 1, repositories: REPOSITORIES };
   assert.equal(fetcher.enabled(configuration), true);
@@ -128,7 +128,7 @@ test("the fetcher honours both off switches and records failed and skipped clone
   enabled = false;
   assert.equal(fetcher.enabled(configuration), false);
   const outcome = await fetcher.fetchAll(REPOSITORIES, new AbortController().signal);
-  assert.deepEqual([...outcome.failed], [REPOSITORIES[1].id]);
+  assert.deepEqual([...outcome.failed], [[REPOSITORIES[1].id, "Git did not finish in time."]]);
   assert.equal(outcome.skipped.size, 0);
   assert.equal(fetcher.lastAttempt(REPOSITORIES[0].id), NOW.getTime());
   const aborted = new AbortController();
