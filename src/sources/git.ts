@@ -11,7 +11,7 @@ import type {
   FileChange,
   GitCollectionResult,
 } from "../shared";
-import { commitUrl, emptyCollection, MAX_EVIDENCE_FILES } from "../shared";
+import { commitUrl, emptyCollection, MAX_EVIDENCE_FILES, trackingRef } from "../shared";
 import { SECOND } from "../time";
 
 const MEGABYTE = 1024 * 1024;
@@ -23,6 +23,7 @@ const COLLECTION_BUDGET = 30 * SECOND;
 const DISCOVERY_DEPTH = 4;
 const MAX_DISCOVERY_VISITS = 20_000;
 const MAX_DISCOVERY_CLONES = 2000;
+export const MAX_DISCOVERY_ROOTS = 20;
 const DESCRIBE_AT_ONCE = 4;
 const MAX_NATIVE_SETTINGS = MEGABYTE;
 const MAX_NATIVE_SELECTION = 2000;
@@ -296,17 +297,23 @@ async function findClones(
   return candidates;
 }
 
+export function uniqueById(repositories: ConfiguredRepository[]): ConfiguredRepository[] {
+  const unique = new Map<string, ConfiguredRepository>();
+  for (const repo of repositories) if (!unique.has(repo.id)) unique.set(repo.id, repo);
+  return [...unique.values()].sort((a, b) => a.id.localeCompare(b.id, "en"));
+}
+
 async function describeClones(
   candidates: string[],
   signal?: AbortSignal,
 ): Promise<ConfiguredRepository[]> {
   const found: ConfiguredRepository[] = [];
-  for (let start = 0; start < candidates.length; start += DESCRIBE_AT_ONCE) {
+  const ordered = [...candidates].sort((a, b) => a.localeCompare(b, "en"));
+  for (let start = 0; start < ordered.length; start += DESCRIBE_AT_ONCE) {
     signal?.throwIfAborted();
     const batch = await Promise.all(
-      candidates
+      ordered
         .slice(start, start + DESCRIBE_AT_ONCE)
-        .sort((a, b) => a.localeCompare(b, "en"))
         .map(path => describeRepository(path, signal).catch(() => null)),
     );
     for (const repo of batch) if (repo) found.push(repo);
@@ -318,16 +325,20 @@ export async function discoverRepositories(
   roots: string[],
   signal?: AbortSignal,
 ): Promise<ConfiguredRepository[]> {
-  if (!roots.length || roots.length > 20 || !roots.every(root => isAbsolute(expandHome(root))))
-    throw new BoardError("invalid_roots", "Choose 1 to 20 absolute folders to search for clones.");
-  const found = new Map<string, ConfiguredRepository>();
-  for (const repo of await describeClones(
+  if (
+    !roots.length ||
+    roots.length > MAX_DISCOVERY_ROOTS ||
+    !roots.every(root => isAbsolute(expandHome(root)))
+  )
+    throw new BoardError(
+      "invalid_roots",
+      `Choose 1 to ${MAX_DISCOVERY_ROOTS} absolute folders to search for clones.`,
+    );
+  const clones = await describeClones(
     await findClones(roots, "Search narrower folders.", signal),
     signal,
-  )) {
-    if (repo.defaultBranch && !found.has(repo.id)) found.set(repo.id, repo);
-  }
-  return [...found.values()].sort((a, b) => a.id.localeCompare(b.id, "en"));
+  );
+  return uniqueById(clones.filter(repo => repo.defaultBranch));
 }
 
 async function readNativeConfig(): Promise<z.infer<typeof NATIVE_CONFIG>> {
@@ -377,24 +388,22 @@ export async function importNativeSources(signal?: AbortSignal): Promise<Configu
       "Native BigBoard selection exceeds the import limit.",
     );
   if (selected.size === 0) return [];
-  const found = new Map<string, ConfiguredRepository>();
-  for (const repo of await describeClones(
+  const clones = await describeClones(
     await findClones(
       config.sourceRoots,
       "Narrow the native source folders or configure explicit clone paths.",
       signal,
     ),
     signal,
-  )) {
-    if (selected.has(repo.id) && !found.has(repo.id)) found.set(repo.id, repo);
-  }
-  const missing = [...selected].filter(id => !found.has(id));
+  );
+  const found = uniqueById(clones.filter(repo => selected.has(repo.id)));
+  const missing = [...selected].filter(id => !found.some(repo => repo.id === id));
   if (missing.length)
     throw new BoardError(
       "native_clone_missing",
       `Selected native repositories have no discoverable local clone: ${missing.join(", ")}. Configure their clone paths or adjust the native selection.`,
     );
-  return [...found.values()].sort((a, b) => a.id.localeCompare(b.id, "en"));
+  return found;
 }
 
 function parseHeaders(
@@ -482,32 +491,43 @@ async function cloneMismatch(
   return null;
 }
 
+async function fetchTime(common: string): Promise<string | null> {
+  return stat(join(common, "FETCH_HEAD")).then(
+    value => value.mtime.toISOString(),
+    () => null,
+  );
+}
+
+async function trackingRevision(
+  git: string[],
+  ref: string,
+  signal?: AbortSignal,
+): Promise<string | null> {
+  const revision = (
+    await runGit(
+      [...git, "rev-parse", "--verify", "--quiet", "--end-of-options", `${ref}^{commit}`],
+      {
+        signal,
+      },
+    ).catch(() => "")
+  ).trim();
+  return OID.test(revision) ? revision : null;
+}
+
 export async function probeRepository(
   repository: ConfiguredRepository,
   signal?: AbortSignal,
 ): Promise<{ revision: string | null; fetchedAt: string | null }> {
   try {
     const common = await gitDirectory(repository.path, signal);
-    const fetchedAt = await stat(join(common, "FETCH_HEAD")).then(
-      value => value.mtime.toISOString(),
-      () => null,
-    );
-    const revision = (
-      await runGit(
-        [
-          `--git-dir=${common}`,
-          "-c",
-          "core.bare=true",
-          "rev-parse",
-          "--verify",
-          "--quiet",
-          "--end-of-options",
-          `refs/remotes/${repository.remote}/${repository.defaultBranch}^{commit}`,
-        ],
-        { signal },
-      ).catch(() => "")
-    ).trim();
-    return { revision: OID.test(revision) ? revision : null, fetchedAt };
+    return {
+      revision: await trackingRevision(
+        [`--git-dir=${common}`, "-c", "core.bare=true"],
+        trackingRef(repository),
+        signal,
+      ),
+      fetchedAt: await fetchTime(common),
+    };
   } catch {
     return { revision: null, fetchedAt: null };
   }
@@ -649,25 +669,54 @@ async function attachLineEvidence(
   return failed;
 }
 
+async function cloneShape(
+  git: string[],
+  signal?: AbortSignal,
+): Promise<{ shallow: boolean; partial: boolean }> {
+  const shallow =
+    (await runGit([...git, "rev-parse", "--is-shallow-repository"], { signal })).trim() === "true";
+  const config = await runGit([...git, "config", "--local", "--list"], { signal });
+  const partial = config
+    .split("\n")
+    .some(
+      line => /^extensions\.partialclone=/i.test(line) || /^remote\..*\.promisor=true$/i.test(line),
+    );
+  return { shallow, partial };
+}
+
+function collectionNotes(state: {
+  limited: boolean;
+  invalid: boolean;
+  shallow: boolean;
+  partial: boolean;
+  linesFailed: boolean;
+}): string | null {
+  const notes = [
+    state.limited && "History traversal reached its commit limit; counts may be incomplete.",
+    state.invalid && "Unreadable author dates or commit records were skipped.",
+    state.shallow && "Shallow clone: earlier history is unavailable locally.",
+    state.partial && "Partial clone: line counts and paths are unavailable locally.",
+    state.linesFailed && "Some commit line evidence could not be collected within the scan limits.",
+  ].filter(note => typeof note === "string");
+  return notes.length ? notes.join(" ") : null;
+}
+
 export async function collectGitHistory(
   repository: ConfiguredRepository,
   options: { since: string; until: string; signal?: AbortSignal },
 ): Promise<GitCollectionResult> {
+  const { signal } = options;
   const result: GitCollectionResult = { ...emptyCollection(repository, null), fetchedAt: null };
-  const notes: string[] = [];
   const deadline = Date.now() + COLLECTION_BUDGET;
   try {
     const since = Date.parse(options.since),
       until = Date.parse(options.until);
     if (!Number.isFinite(since) || !Number.isFinite(until) || since >= until)
       throw new Error("Choose a valid Git collection interval.");
-    const mismatch = await cloneMismatch(repository, options.signal);
+    const mismatch = await cloneMismatch(repository, signal);
     if (mismatch) throw new Error(mismatch);
-    const common = await gitDirectory(repository.path, options.signal);
-    result.fetchedAt = await stat(join(common, "FETCH_HEAD")).then(
-      value => value.mtime.toISOString(),
-      () => null,
-    );
+    const common = await gitDirectory(repository.path, signal);
+    result.fetchedAt = await fetchTime(common);
     const git = [
       `--git-dir=${common}`,
       "-c",
@@ -677,30 +726,14 @@ export async function collectGitHistory(
       "-c",
       "core.attributesFile=/dev/null",
     ];
-    result.revision = (
-      await runGit(
-        [...git, "rev-parse", "--verify", "--quiet", "--end-of-options", `${result.ref}^{commit}`],
-        { signal: options.signal },
-      ).catch(() => "")
-    ).trim();
-    if (!OID.test(result.revision))
+    const revision = await trackingRevision(git, result.ref, signal);
+    if (!revision)
       throw new Error(
         "The clone's remote-tracking default branch has not been fetched. Fetch the clone, then refresh.",
       );
-    result.shallow =
-      (
-        await runGit([...git, "rev-parse", "--is-shallow-repository"], { signal: options.signal })
-      ).trim() === "true";
-    const config = await runGit([...git, "config", "--local", "--list"], {
-      signal: options.signal,
-    });
-    result.partial = config
-      .split("\n")
-      .some(
-        line =>
-          /^extensions\.partialclone=/i.test(line) || /^remote\..*\.promisor=true$/i.test(line),
-      );
-    const mailmap = result.partial ? [] : ["-c", `mailmap.blob=${result.revision}:.mailmap`];
+    result.revision = revision;
+    Object.assign(result, await cloneShape(git, signal));
+    const mailmap = result.partial ? [] : ["-c", `mailmap.blob=${revision}:.mailmap`];
     const header = await runGit(
       [
         ...git,
@@ -712,38 +745,37 @@ export async function collectGitHistory(
         "--format=%H%x00%at%x00%aN%x00%aE%x00%s",
         "-z",
         "--end-of-options",
-        result.revision,
+        revision,
         "--",
       ],
-      { signal: options.signal },
+      { signal },
     );
     const parsed = parseHeaders(header, repository);
-    result.complete =
-      !result.shallow && !result.partial && parsed.count <= MAX_COMMITS && !parsed.invalid;
-    if (parsed.count > MAX_COMMITS)
-      notes.push("History traversal reached its commit limit; counts may be incomplete.");
-    if (parsed.invalid) notes.push("Unreadable author dates or commit records were skipped.");
-    if (result.shallow) notes.push("Shallow clone: earlier history is unavailable locally.");
-    if (result.partial) notes.push("Partial clone: line counts and paths are unavailable locally.");
+    const limited = parsed.count > MAX_COMMITS;
+    result.complete = !result.shallow && !result.partial && !limited && !parsed.invalid;
     result.records = parsed.records
       .slice(0, MAX_COMMITS)
       .filter(
         record => Date.parse(record.timestamp) >= since && Date.parse(record.timestamp) < until,
       );
     const linesFailed =
-      !result.partial && (await attachLineEvidence(git, result.records, deadline, options.signal));
+      !result.partial && (await attachLineEvidence(git, result.records, deadline, signal));
     result.linesComplete = result.records.every(
       record => record.additions !== null && record.deletions !== null,
     );
-    if (linesFailed)
-      notes.push("Some commit line evidence could not be collected within the scan limits.");
-    result.error = notes.length ? notes.join(" ") : null;
+    result.error = collectionNotes({
+      limited,
+      invalid: parsed.invalid,
+      shallow: result.shallow,
+      partial: result.partial,
+      linesFailed,
+    });
     return result;
   } catch (error) {
     result.records = [];
     result.complete = false;
     result.linesComplete = false;
-    result.error = options.signal?.aborted
+    result.error = signal?.aborted
       ? "Git collection was cancelled."
       : error instanceof Error
         ? error.message

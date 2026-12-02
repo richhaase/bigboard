@@ -881,9 +881,9 @@ test("series, new contributors and most-changed areas describe the same period a
 test("a digest answers what happened without a board and rejects scopes it cannot cover", async t => {
   const { store } = await installation(t);
   await store.configure({ importNative: true, expectedRevision: 0 });
-  assert.equal((await store.digest(7, "all", true)).collectedAt, null);
+  assert.equal((await store.digest({ days: 7, repository: "all" })).collectedAt, null);
   await store.refresh();
-  const digest = await store.digest(10, repos[0].id, true);
+  const digest = await store.digest({ days: 10, repository: repos[0].id });
   assert.equal(digest.totals.commits, 10);
   assert.equal(digest.totals.previousCommits, 10);
   assert.deepEqual(
@@ -902,9 +902,12 @@ test("a digest answers what happened without a board and rejects scopes it canno
     [["(root)", 10]],
   );
   assert.equal(digest.contributors.total, 1);
-  assert.equal((await store.digest(180, "all", true)).totals.previousCommits, null);
-  assert.throws(() => store.digest(181, "all", true), code("invalid_query"));
-  assert.throws(() => store.digest(7, "example/unknown", true), code("repository_not_configured"));
+  assert.equal((await store.digest({ days: 180, repository: "all" })).totals.previousCommits, null);
+  assert.throws(() => store.digest({ days: 181, repository: "all" }), code("invalid_query"));
+  assert.throws(
+    () => store.digest({ days: 7, repository: "example/unknown" }),
+    code("repository_not_configured"),
+  );
 });
 
 test("sources can be adjusted by adding paths and removing repositories without restating the rest", async t => {
@@ -1120,7 +1123,7 @@ test("an unsaved view gives the same people, areas and evidence as a saved board
   const boards = () =>
     Number(database.prepare("SELECT count(*) AS total FROM boards").get()!.total);
   const before = boards();
-  const view = store.view({ days: 14, repository: "example/widget", compare: true });
+  const view = store.unsavedBoard({ days: 14, repository: "example/widget", compare: true });
   const same = <T extends { boardId: string; revision: number; snapshotId: string }>(
     actual: T,
     expected: T,
@@ -1138,11 +1141,11 @@ test("an unsaved view gives the same people, areas and evidence as a saved board
   assert.equal(boards(), before);
   assert.throws(() => store.read(view.board.boardId), code("board_not_found"));
   assert.throws(
-    () => store.view({ days: 7, repository: "example/missing", compare: false }),
+    () => store.unsavedBoard({ days: 7, repository: "example/missing", compare: false }),
     code("repository_not_configured"),
   );
   assert.throws(
-    () => store.view({ days: 3 as 7, repository: "all", compare: false }),
+    () => store.unsavedBoard({ days: 3 as 7, repository: "all", compare: false }),
     code("invalid_query"),
   );
 });
@@ -1176,6 +1179,25 @@ test("a refresh in a second process joins the one already collecting instead of 
   const board = await other.open();
   assert.equal(board.refresh?.status, "complete");
   assert.equal(board.collectedAt, original.collectedAt);
+});
+
+test("a caller that joins a running refresh can stop waiting without stopping it", async t => {
+  const { store, data } = await installation(t);
+  await store.configure({ importNative: true, expectedRevision: 0 });
+  const entered = deferred(),
+    gate = deferred();
+  data.delayGit(async () => {
+    entered.resolve();
+    await gate.promise;
+  });
+  const first = store.refresh();
+  await entered.promise;
+  const impatient = new AbortController();
+  const joined = store.refresh(impatient.signal);
+  impatient.abort();
+  await assert.rejects(joined, code("refresh_cancelled"));
+  gate.resolve();
+  assert.equal((await first).joined, undefined, "the original refresh still completes");
 });
 
 test("joining a refresh that another process cancels fails with a clear message and keeps earlier evidence", async t => {
@@ -1232,7 +1254,7 @@ test("the store records its schema version and a copy that is too old stops with
     () => older.sources(),
     () => older.refresh(),
     () => older.open(),
-    () => older.digest(7, "all", true),
+    () => older.digest(),
   ]) {
     await assert.rejects(
       async () => attempt(),
@@ -1633,7 +1655,7 @@ test("periods are calendar days in the machine's time zone and the last interval
   for (let index = 1; index < quarter.buckets.length; index += 1)
     assert.equal(quarter.buckets[index].start, quarter.buckets[index - 1].end);
 
-  const digest = await denver.digest(7, "all", true);
+  const digest = denver.digest();
   assert.equal(digest.scope.timezone, "America/Denver");
   assert.match(
     digestText(digest),

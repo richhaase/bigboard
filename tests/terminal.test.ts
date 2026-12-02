@@ -273,7 +273,7 @@ test("the people listing ranks contributors with bars by the chosen measure", ()
     nextCursor: "next",
   };
   assert.equal(
-    renderPeople(people, "commits", plain),
+    renderPeople(people, "commits", plain, people.scope.until),
     [
       "BigBoard  last 7 days · all repositories · people by commits",
       "Nov 11 – Nov 17 MST · collected 5m ago",
@@ -284,11 +284,11 @@ test("the people listing ranks contributors with bars by the chosen measure", ()
       "  and 3 more contributors",
     ].join("\n"),
   );
-  const byLines = renderPeople(people, "lines", plain);
+  const byLines = renderPeople(people, "lines", plain, people.scope.until);
   assert.match(byLines, /people by lines changed\n/);
   assert.match(byLines, /\n {2}2 {2}Grace \(new\) {2}████████████████ {2}/);
   assert.match(
-    renderPeople({ ...people, people: [], totalPeople: 0 }, "commits", plain),
+    renderPeople({ ...people, people: [], totalPeople: 0 }, "commits", plain, people.scope.until),
     /\n {2}No contributors in this period\.$/,
   );
 });
@@ -618,7 +618,7 @@ test("bars narrow before names are cut, and people who share a name show their a
     totalPeople: 3,
     nextCursor: null,
   };
-  const text = renderPeople(long, "commits", plain);
+  const text = renderPeople(long, "commits", plain, long.scope.until);
   const rows = text.split("\n").slice(4);
   assert.deepEqual(rows, [
     "  1  A Contributor With A Long Name  ███       44  ▼ 15    +13.3K −2,041  1 repo",
@@ -627,7 +627,9 @@ test("bars narrow before names are cut, and people who share a name show their a
   ]);
   assert.ok(rows.every(row => visibleLength(row) <= plain.width));
   assert.doesNotMatch(text, /…/);
-  const wide = renderPeople(long, "commits", { ...plain, width: 120 }).split("\n")[4];
+  const wide = renderPeople(long, "commits", { ...plain, width: 120 }, long.scope.until).split(
+    "\n",
+  )[4];
   assert.match(wide, /Long Name {2}████████████████ {7}44/);
 });
 

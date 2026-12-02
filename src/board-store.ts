@@ -26,6 +26,7 @@ import type {
   PanelWorkspace,
   PeoplePage,
   PeopleResult,
+  ScopeQuery,
   SourceConfiguration,
 } from "./shared";
 import { validateQuery } from "./shared";
@@ -157,23 +158,28 @@ export class BoardStore {
     return projectSnapshot(next, this.database.workspace());
   }
 
-  view(query: Omit<BoardQuery, "days"> & { days: number }) {
+  unsavedBoard(query: ScopeQuery): {
+    board: BoardSnapshot;
+    people: (page?: PeoplePage) => PeopleResult;
+  } {
     const workspace = this.database.workspace();
     const validated = validateQuery(query);
     requireConfigured(workspace.configuration.repositories, validated.repository);
-    const board = projectSnapshot(
-      {
-        boardId: UNSAVED_BOARD_ID,
-        revision: 1,
-        updatedAt: this.deps.now().toISOString(),
-        query: validated,
-      },
-      workspace,
-    );
+    const board: BoardSnapshot = {
+      ...projectSnapshot(
+        {
+          boardId: UNSAVED_BOARD_ID,
+          revision: 1,
+          updatedAt: this.deps.now().toISOString(),
+          query: validated,
+        },
+        workspace,
+      ),
+      unsaved: true,
+    };
     return {
       board,
-      people: (page: PeoplePage = {}): PeopleResult =>
-        projectPeople(board, workspace, board.snapshotId, page),
+      people: (page: PeoplePage = {}) => projectPeople(board, workspace, board.snapshotId, page),
     };
   }
 
@@ -182,7 +188,11 @@ export class BoardStore {
     return projectAreas(projectSnapshot(saved, workspace), workspace, snapshotId);
   }
 
-  digest(days: number, repository: string, compare: boolean): ActivityDigest {
+  digest({
+    days = 7,
+    repository = "all",
+    compare = true,
+  }: Partial<ScopeQuery> = {}): ActivityDigest {
     return projectDigest(
       { days, repository, compare },
       this.database.workspace(),

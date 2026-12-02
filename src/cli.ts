@@ -77,19 +77,22 @@ async function execute(
 ): Promise<{ value: object; text: string }> {
   const flags = options(command, args);
   if (command === "summary") {
-    const digest = await store.digest(days(flags.days), flags.repo ?? "all", true);
+    const digest = store.digest({ days: days(flags.days), repository: flags.repo });
     return { value: digest, text: renderSummary(digest, screen, flags.commits === true) };
   }
   if (command === "people") {
     const sort = flags.lines ? "lines" : "commits";
-    const people = store
-      .view({ days: days(flags.days), repository: flags.repo ?? "all", compare: true })
-      .people({ sort });
-    return { value: people, text: renderPeople(people, sort, screen) };
+    const unsaved = store.unsavedBoard({
+      days: days(flags.days),
+      repository: flags.repo ?? "all",
+      compare: true,
+    });
+    const people = unsaved.people({ sort });
+    return { value: people, text: renderPeople(people, sort, screen, unsaved.board.collectedAt) };
   }
   if (command === "sources") {
     const sources = store.sources();
-    const { board } = store.view({ days: 7, repository: "all", compare: false });
+    const { board } = store.unsavedBoard({ days: 7, repository: "all", compare: false });
     return { value: sources, text: renderSources(sources, board, screen) };
   }
   if (command === "install") {
@@ -113,12 +116,9 @@ async function execute(
         update.message,
       ),
     );
-    progress.done();
     return { value: refreshed, text: renderRefresh(refreshed, screen) };
-  } catch (error) {
-    progress.done();
-    throw error;
   } finally {
+    progress.done();
     process.off("SIGINT", interrupt);
   }
 }

@@ -372,14 +372,19 @@ export function renderSummary(digest: ActivityDigest, screen: Screen, commits = 
   return out.join("\n");
 }
 
-export function renderPeople(people: PeopleResult, sort: BoardMetric, screen: Screen): string {
+export function renderPeople(
+  people: PeopleResult,
+  sort: BoardMetric,
+  screen: Screen,
+  collectedAt: string | null,
+): string {
   const { query, scope } = people;
   const out = titleLines(
     screen,
     scope,
     query.days,
     query.repository,
-    scope.until,
+    collectedAt,
     ` · people by ${sort === "lines" ? "lines changed" : "commits"}`,
   );
   if (!people.people.length)
@@ -420,7 +425,7 @@ export function renderPeople(people: PeopleResult, sort: BoardMetric, screen: Sc
         "dim",
       ),
     );
-  const notes = coverageNotes(screen, people.coverage, scope.until);
+  const notes = coverageNotes(screen, people.coverage, collectedAt);
   if (notes.length) out.push("", ...notes);
   return out.join("\n");
 }

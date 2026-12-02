@@ -26,6 +26,7 @@ import {
   PERIOD_DAYS,
   type RefreshProgress,
 } from "./shared";
+import { MAX_DISCOVERY_ROOTS } from "./sources/git";
 
 const boardId = z.string().uuid();
 const ICONS = [{ src: BIGBOARD_ICON_DATA_URL, mimeType: "image/png", sizes: ["1254x1254"] }];
@@ -260,7 +261,7 @@ function registerBoardTools(server: McpServer, store: BoardStore): void {
       _meta: { ui: { visibility: ["model"] } },
     },
     ({ days, repository, compare }) =>
-      toolResult(() => store.digest(days ?? 7, repository ?? "all", compare ?? true), digestText),
+      toolResult(() => store.digest({ days, repository, compare }), digestText),
   );
 }
 
@@ -275,7 +276,7 @@ function registerSourceTools(server: McpServer, store: BoardStore): void {
         roots: z
           .array(z.string().min(1))
           .min(1)
-          .max(20)
+          .max(MAX_DISCOVERY_ROOTS)
           .describe("Absolute folders to search, such as a source directory."),
       }),
       annotations,

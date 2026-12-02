@@ -60,6 +60,21 @@ function reusable(collected: GitCollectionResult, probe: Probe): boolean {
   );
 }
 
+function joinRun(result: Promise<RefreshResult>, signal?: AbortSignal): Promise<RefreshResult> {
+  if (!signal) return result;
+  const stopped = () =>
+    new BoardError(
+      "refresh_cancelled",
+      "Stopped waiting for the refresh already running in this process. That refresh continues.",
+    );
+  if (signal.aborted) return Promise.reject(stopped());
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(stopped());
+    signal.addEventListener("abort", abort, { once: true });
+    result.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+  });
+}
+
 export class Refresher {
   private run: RefreshRun | null = null;
 
@@ -91,7 +106,7 @@ export class Refresher {
     if (active && active.revision === revision) {
       if (onProgress) active.listeners.add(onProgress);
       try {
-        return { ...(await active.result), joined: true };
+        return { ...(await joinRun(active.result, signal)), joined: true };
       } finally {
         if (onProgress) active.listeners.delete(onProgress);
       }

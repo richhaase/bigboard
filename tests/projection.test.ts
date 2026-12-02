@@ -113,9 +113,11 @@ test("source settings reject mixed selection modes and unknown removals", async 
     settings.configure({ expectedRevision: 0, fetch: false }),
     code("configuration_conflict"),
   );
+  database.connection().prepare("UPDATE workspace SET collection=? WHERE id=1").run("{");
   const off = await settings.configure({ fetch: false });
   assert.equal(off.fetch, false);
   assert.equal(off.repositories.length, 1, "turning fetching off keeps the selection");
+  assert.equal(database.collectionOrNull(), null, "an unreadable collection is dropped, not fatal");
   const found = await settings.discover(["/private/clones"]);
   assert.deepEqual(
     found.repositories.map(repo => [repo.id, repo.configured]),

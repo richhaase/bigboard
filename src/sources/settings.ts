@@ -4,6 +4,7 @@ import type { ConfiguredRepository, DiscoveredRepository, SourceConfiguration } 
 import type { Boards } from "../store/boards";
 import { type StoreDatabase, settingsChanged } from "../store/database";
 import { SECOND } from "../time";
+import { uniqueById } from "./git";
 
 const SELECTION_TIMEOUT = 45 * SECOND;
 const DESCRIBE_AT_ONCE = 4;
@@ -69,16 +70,15 @@ export class SourceSettings {
       changes.remove !== undefined;
     if (changes.fetch !== undefined && !selecting) return this.setFetch(current, fetch);
     const repositories = await this.describe(this.selection(current, changes));
-    const unique = new Map<string, ConfiguredRepository>();
-    for (const repo of repositories) if (!unique.has(repo.id)) unique.set(repo.id, repo);
-    if (unique.size > MAX_REPOSITORIES)
+    const unique = uniqueById(repositories);
+    if (unique.length > MAX_REPOSITORIES)
       throw new BoardError(
         "too_many_sources",
         `Select at most ${MAX_REPOSITORIES} repositories per workspace.`,
       );
     const next: SourceConfiguration = {
       revision: current.revision + 1,
-      repositories: [...unique.values()].sort((a, b) => a.id.localeCompare(b.id)),
+      repositories: unique,
       ...(fetch ? {} : { fetch: false }),
     };
     this.database.transaction("IMMEDIATE", () => {
@@ -156,7 +156,7 @@ export class SourceSettings {
       ...(fetch ? {} : { fetch: false }),
     };
     this.database.transaction("IMMEDIATE", () => {
-      const { collection } = this.database.workspace();
+      const collection = this.database.collectionOrNull();
       const kept =
         collection && collection.configRevision === current.revision
           ? { ...collection, configRevision: next.revision }

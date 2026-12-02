@@ -139,6 +139,17 @@ export class StoreDatabase {
     }
   }
 
+  collectionOrNull(): CollectedWorkspace | null {
+    const { collection } = this.workspaceRow();
+    if (collection === null) return null;
+    try {
+      return readCollection(collection);
+    } catch (error) {
+      if (error instanceof BoardError) return null;
+      throw error;
+    }
+  }
+
   workspace(): Workspace {
     const row = this.workspaceRow();
     return {
