@@ -42,10 +42,13 @@ with the tag name.
 
 ## Icon
 
-`assets/icon.png` is copied into each installed skill as its small and large
-icon by `install`, and is embedded as a data URI in the panel page and the
-server bundle, so the panel renders it without fetching an image. Server and
-UI-resource metadata advertise the same icon. The pinned SDK's tool
+`assets/icon.png` (1254 px) is copied into each installed skill as its small
+and large icon by `install`. A 256 px copy, `assets/icon-256.png`, is embedded
+as a data URI in the panel page and the server bundle, so the panel renders it
+without fetching an image and the bundles stay small. Regenerate it with
+`sips -z 256 256 assets/icon.png --out assets/icon-256.png` when the icon
+changes. Server and UI-resource metadata advertise the embedded copy at
+256x256. The pinned SDK's tool
 registration does not forward tool icons.
 
 ## Verifying in a desktop host

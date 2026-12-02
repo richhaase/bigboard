@@ -195,7 +195,7 @@ test("clean installed bundle exposes source tools and keeps polling calls headle
     "snapshot_id",
   ]);
   assert.deepEqual(inputFields("query_people"), ["board_id", "cursor", "snapshot_id", "sort"]);
-  const icon = `data:image/png;base64,${(await readFile(new URL("../assets/icon.png", import.meta.url))).toString("base64")}`;
+  const icon = `data:image/png;base64,${(await readFile(new URL("../assets/icon-256.png", import.meta.url))).toString("base64")}`;
   assert.equal(client.getServerVersion()?.icons?.[0].src, icon);
   const resources = await client.listResources();
   assert.equal(
