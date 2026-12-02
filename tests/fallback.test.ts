@@ -25,12 +25,13 @@ import {
   type PeopleResult,
   type SelectionContext,
 } from "../src/shared";
+import { DAY } from "../src/time";
 import type { BoardBridge, ToolResult } from "../src/ui/bridge-contract";
 import { BoardController, OPENING_WAIT_MILLISECONDS } from "../src/ui/controller";
 import { FallbackBridge, LocalBoard } from "../src/ui/fallback";
+import { NOW } from "./helpers/store";
+import { waitFor } from "./helpers/wait";
 
-const DAY = 86_400_000;
-const NOW = new Date("2026-11-17T12:00:00.000Z");
 const repos: ConfiguredRepository[] = ["example/widget", "example/other"].map(id => ({
   id,
   path: `/private/clones/${id}`,
@@ -87,14 +88,6 @@ async function collected(t: TestContext, timezone = "UTC") {
   await store.configure({ paths: repos.map(repo => repo.path) });
   await store.refresh();
   return store;
-}
-
-async function waitFor(predicate: () => boolean, description: string): Promise<void> {
-  const deadline = Date.now() + 6000;
-  while (!predicate()) {
-    if (Date.now() > deadline) throw new Error(`Timed out waiting for ${description}`);
-    await new Promise(resolve => setTimeout(resolve, 10));
-  }
 }
 
 const comparable = (snapshot: BoardSnapshot) => ({
@@ -639,7 +632,11 @@ test("a board that arrives within the wait or after teardown never asks to reope
   prompt.deliver({ structuredContent: prompt.opened });
   const closed = await undelivered(t, 20);
   await closed.controller.destroy();
-  await new Promise(resolve => setTimeout(resolve, 60));
+  const sentinel = await undelivered(t, 20);
+  await waitFor(
+    () => sentinel.controller.getState().phase === "overdue",
+    "a later controller with the same wait to pass its deadline",
+  );
   assert.equal(prompt.controller.getState().phase, "ready");
   assert.equal(closed.controller.getState().phase, "waiting");
   await prompt.controller.requestReopen();

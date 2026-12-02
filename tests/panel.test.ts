@@ -12,6 +12,7 @@ import { BoardController } from "../src/ui/controller";
 import { closeActivityEvidence } from "../src/ui/focus";
 import { describeView } from "../src/ui/view-model";
 import { collectedStore } from "./helpers/store";
+import { waitFor } from "./helpers/wait";
 
 function storeBridge(store: BoardStore, opened: BoardSnapshot): BoardBridge {
   const run = (name: PanelTool, args: Record<string, unknown>): object => {
@@ -74,10 +75,10 @@ function installDom(): { container: HTMLElement; restore: () => void } {
   return { container, restore };
 }
 
-async function settle(condition: () => boolean, message: string): Promise<void> {
-  for (let attempt = 0; attempt < 200 && !condition(); attempt += 1)
-    await act(() => new Promise(resolve => setTimeout(resolve, 5)));
-  assert.ok(condition(), message);
+function settle(condition: () => boolean, message: string): Promise<void> {
+  return waitFor(condition, message, {
+    pause: () => act(() => new Promise(resolve => setTimeout(resolve, 5))),
+  });
 }
 
 async function renderedPanel(t: TestContext) {

@@ -15,25 +15,14 @@ import type {
   RefreshProgress,
   SelectionContext,
 } from "../src/shared.js";
+import { DAY } from "../src/time";
 import { BoardController } from "../src/ui/controller.js";
+import { flushTasks, waitFor } from "./helpers/wait";
 
 type ContextUpdate = Parameters<NonNullable<AppBridge["onupdatemodelcontext"]>>[0];
 type ChatMessage = Parameters<NonNullable<AppBridge["onmessage"]>>[0];
 type ContextSupport = "structured" | "text" | "none";
-const DAY = 86_400_000;
 const END = Date.parse("2026-11-17T12:00:00.000Z");
-
-async function waitFor(
-  predicate: () => boolean,
-  description: string,
-  timeout = 6000,
-): Promise<void> {
-  const deadline = Date.now() + timeout;
-  while (!predicate()) {
-    if (Date.now() > deadline) throw new Error(`Timed out waiting for ${description}`);
-    await new Promise(resolve => setTimeout(resolve, 10));
-  }
-}
 
 function dailyButtons(document: Document): HTMLButtonElement[] {
   return [
@@ -1206,9 +1195,17 @@ test("equal-timestamp progress cannot regress the repository count", async t => 
     message: "Delayed refresh progress.",
   };
   await first.sendSnapshot(workspace.snapshot(first.selectedContext().boardId));
-  await new Promise(resolve => setTimeout(resolve, 40));
+  workspace.refresh = {
+    ...current,
+    updatedAt: new Date(Date.parse(current.updatedAt) + 1000).toISOString(),
+    message: "Later refresh progress.",
+  };
+  await first.sendSnapshot(workspace.snapshot(first.selectedContext().boardId));
+  await waitFor(
+    () => Boolean(refreshSection(first.document)?.textContent?.includes("Later refresh progress.")),
+    "the later snapshot, delivered after the delayed one",
+  );
   assert.equal(processed(first.document), 2);
-  assert.ok(refreshSection(first.document)?.textContent?.includes("Current refresh progress."));
   assert.ok(!refreshSection(first.document)?.textContent?.includes("Delayed refresh progress."));
   assert.equal(first.calls.filter(call => call.name === "refresh_sources").length, 0);
   assert.deepEqual(first.errors, []);
@@ -1295,7 +1292,7 @@ test("a delayed pre-refresh board read cannot replace the completed snapshot or 
   const evidenceCalls = first.calls.filter(call => call.name === "query_evidence").length;
   release();
   await waitFor(() => returnedOldRead, "delayed old response delivered");
-  await new Promise(resolve => setTimeout(resolve, 40));
+  await flushTasks();
   assert.equal(first.selectedContext().snapshotId, completedSnapshot);
   assert.ok(refreshSection(first.document)?.textContent?.includes("Source refresh completed."));
   assert.equal(refreshButton(first.document).disabled, false);

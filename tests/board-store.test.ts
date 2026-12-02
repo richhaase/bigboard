@@ -13,20 +13,16 @@ import type {
   GitCollectionResult,
   RefreshProgress,
 } from "../src/shared";
+import { DAY } from "../src/time";
+import { NOW } from "./helpers/store";
+import { waitFor } from "./helpers/wait";
 
-const DAY = 86_400_000;
-const NOW = new Date("2026-11-17T12:00:00.000Z");
 const repos: ConfiguredRepository[] = [
   { id: "example/widget", path: "/example/widget", remote: "origin", defaultBranch: "main" },
   { id: "example/other", path: "/example/other", remote: "origin", defaultBranch: "main" },
 ];
 const code = (expected: string) => (error: unknown) =>
   error instanceof BoardError && error.code === expected;
-async function until(condition: () => boolean, message: string): Promise<void> {
-  for (let attempt = 0; attempt < 400 && !condition(); attempt += 1)
-    await new Promise(resolve => setTimeout(resolve, 5));
-  assert.ok(condition(), message);
-}
 function deferred() {
   let resolve!: () => void;
   const promise = new Promise<void>(done => {
@@ -975,7 +971,7 @@ test("opening collects in the background only when the collection is missing or 
   assert.equal(store.refreshIfStale(), false);
   data.switches.autoRefresh = true;
   assert.equal(store.refreshIfStale(), true);
-  await until(
+  await waitFor(
     () => data.calls.git === 4,
     "the stale refresh should collect both repositories again",
   );
@@ -1167,7 +1163,7 @@ test("a refresh in a second process joins the one already collecting instead of 
     heard.push(progress.status);
   });
   const third = other.refresh();
-  await until(() => heard.length > 0, "the second process should follow the running refresh");
+  await waitFor(() => heard.length > 0, "the second process should follow the running refresh");
   assert.equal(other.refreshIfStale(), false);
   gate.resolve();
   const [original, joined, alsoJoined] = await Promise.all([first, second, third]);
