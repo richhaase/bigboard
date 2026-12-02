@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { BoardSnapshot, RefreshProgress } from "../src/shared";
+import type { BoardBridge } from "../src/ui/bridge-contract";
 import { ActivityChart } from "../src/ui/components/ActivityChart";
 import { AreaBreakdown, Highlights, RepositoryBreakdown } from "../src/ui/components/ActivityView";
 import { BoardHeader, Toolbar, ViewTabs } from "../src/ui/components/Chrome";
@@ -10,7 +11,7 @@ import { DetailPane } from "../src/ui/components/DetailPane";
 import { PeopleView } from "../src/ui/components/PeopleView";
 import { CommitRow, Delta, SelectionAction, Sparkline } from "../src/ui/components/parts";
 import { Freshness, RefreshStatus, SourceStatus } from "../src/ui/components/SourceStatus";
-import { type BoardBridge, BoardController, type BoardViewState } from "../src/ui/controller";
+import { BoardController, type BoardViewState } from "../src/ui/controller";
 import { describeView } from "../src/ui/view-model";
 import { collectedStore, NOW, REPOSITORIES, sampleRecords } from "./helpers/store";
 

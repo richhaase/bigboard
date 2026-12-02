@@ -1220,7 +1220,7 @@ test("an unchanged board poll leaves subscribers and selections undisturbed", as
   const initial = workspace.open();
   const controller = new BoardController(
     {
-      async connect(onResult) {
+      async connect({ onResult }) {
         onResult({ structuredContent: initial });
       },
       async callTool(name, args) {

@@ -14,12 +14,17 @@ import { z } from "zod";
 import { boardText, digestText, evidenceText, peopleText } from "./agent-text";
 import type { BoardStore } from "./board-store";
 import { BIGBOARD_ICON_DATA_URL } from "./branding";
-import { describeError } from "./errors";
+import { errorResult } from "./errors";
 import { embedPanelData } from "./panel-data";
+import {
+  BOARD_RESOURCE_URI,
+  toEvidenceSelection,
+  toPeoplePage,
+  toQueryPatch,
+} from "./panel-protocol";
 import {
   APP_VERSION,
   AUTO_REFRESH_HOURS,
-  BOARD_RESOURCE_URI,
   COLLECTION_DAYS,
   FETCH_INTERVAL_MINUTES,
   OPEN_WAIT_SECONDS,
@@ -42,12 +47,7 @@ async function toolResult<T extends object>(
       structuredContent: value as Record<string, unknown>,
     };
   } catch (error) {
-    const { code, message } = describeError(error);
-    return {
-      isError: true,
-      content: [{ type: "text", text: message }],
-      structuredContent: { error: { code, message } },
-    };
+    return errorResult(error);
   }
 }
 function panelHtml(html: string, store: BoardStore): string {
@@ -169,11 +169,11 @@ function registerBoardTools(server: McpServer, store: BoardStore): void {
     ({ board_id, expected_revision, days, repository, compare }) =>
       toolResult(
         () =>
-          store.update(board_id, expected_revision, {
-            ...(days === undefined ? {} : { days }),
-            ...(repository === undefined ? {} : { repository }),
-            ...(compare === undefined ? {} : { compare }),
-          }),
+          store.update(
+            board_id,
+            expected_revision,
+            toQueryPatch({ board_id, expected_revision, days, repository, compare }),
+          ),
         boardText,
       ),
   );
@@ -196,11 +196,11 @@ function registerBoardTools(server: McpServer, store: BoardStore): void {
     ({ board_id, snapshot_id, bucket_start, cursor, person_id }) =>
       toolResult(
         () =>
-          store.evidence(board_id, snapshot_id, {
-            bucketStart: bucket_start,
-            cursor,
-            personId: person_id,
-          }),
+          store.evidence(
+            board_id,
+            snapshot_id,
+            toEvidenceSelection({ board_id, snapshot_id, bucket_start, cursor, person_id }),
+          ),
         evidenceText,
       ),
   );
@@ -220,7 +220,15 @@ function registerBoardTools(server: McpServer, store: BoardStore): void {
       _meta: { ui: { visibility: ["model", "app"] } },
     },
     ({ board_id, snapshot_id, cursor, sort }) =>
-      toolResult(() => store.people(board_id, snapshot_id, { cursor, sort }), peopleText),
+      toolResult(
+        () =>
+          store.people(
+            board_id,
+            snapshot_id,
+            toPeoplePage({ board_id, snapshot_id, cursor, sort }),
+          ),
+        peopleText,
+      ),
   );
   server.registerTool(
     "query_areas",

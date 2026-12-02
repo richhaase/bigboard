@@ -1,20 +1,14 @@
 import { App } from "@modelcontextprotocol/ext-apps";
 import { panelDataFromHtml, parsePanelData } from "../panel-data";
-import {
-  APP_VERSION,
-  BOARD_RESOURCE_URI,
-  type PanelTool,
-  type PanelToolArgs,
-  type PanelWorkspace,
-  type SelectionContext,
-} from "../shared";
-import type { BoardBridge, ToolResult } from "./controller";
+import { BOARD_RESOURCE_URI, type PanelTool, type PanelToolArgs } from "../panel-protocol";
+import { APP_VERSION, type PanelWorkspace, type SelectionContext } from "../shared";
+import type { BoardBridge, BridgeHandlers, ToolResult } from "./bridge-contract";
 import type { PanelDataSource } from "./fallback";
 
 export class McpBoardBridge implements BoardBridge, PanelDataSource {
   private app = new App({ name: "BigBoard", version: APP_VERSION }, {});
 
-  async connect(onResult: (result: ToolResult) => void, onTeardown?: () => void): Promise<void> {
+  async connect({ onResult, onTeardown }: BridgeHandlers): Promise<void> {
     this.app.ontoolresult = onResult;
     this.app.onteardown = () => {
       onTeardown?.();

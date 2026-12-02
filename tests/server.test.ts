@@ -4,8 +4,9 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import type { BoardStore } from "../src/board-store";
 import { PANEL_DATA_CLOSE, PANEL_DATA_OPEN, panelDataFromHtml } from "../src/panel-data";
+import { BOARD_RESOURCE_URI } from "../src/panel-protocol";
 import { createBigboardServer } from "../src/server";
-import { BOARD_RESOURCE_URI, type BoardSnapshot } from "../src/shared";
+import type { BoardSnapshot } from "../src/shared";
 import { collectedStore } from "./helpers/store";
 
 const PANEL_TOOLS = [

@@ -4,9 +4,11 @@ import { JSDOM } from "jsdom";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import type { BoardStore } from "../src/board-store";
-import type { BoardSnapshot, PanelTool, PanelToolArgs } from "../src/shared";
+import type { PanelTool, PanelToolArgs } from "../src/panel-protocol";
+import type { BoardSnapshot } from "../src/shared";
 import { BoardView } from "../src/ui/BoardView";
-import { type BoardBridge, BoardController, type ToolResult } from "../src/ui/controller";
+import type { BoardBridge, ToolResult } from "../src/ui/bridge-contract";
+import { BoardController } from "../src/ui/controller";
 import { closeActivityEvidence } from "../src/ui/focus";
 import { describeView } from "../src/ui/view-model";
 import { collectedStore } from "./helpers/store";
@@ -32,7 +34,7 @@ function storeBridge(store: BoardStore, opened: BoardSnapshot): BoardBridge {
     throw new Error(`The panel test bridge does not run ${name}.`);
   };
   return {
-    async connect(onResult) {
+    async connect({ onResult }) {
       queueMicrotask(() => onResult({ structuredContent: opened }));
     },
     async callTool<K extends PanelTool>(name: K, args: PanelToolArgs[K]): Promise<ToolResult> {
