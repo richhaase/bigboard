@@ -1,6 +1,6 @@
 import { type BoardSnapshot, type RefreshProgress, STALE_FETCH_DAYS } from "../../shared";
 import { ago } from "../../time";
-import { moment, staleFetch } from "../format";
+import { staleFetch, timeLabel } from "../format";
 
 export function RefreshStatus({
   progress,
@@ -91,7 +91,7 @@ export function SourceStatus({ board, timezone }: { board: BoardSnapshot; timezo
         <p>{board.coverage.note}</p>
         <p>
           {board.collectedAt
-            ? `Collected ${moment(board.collectedAt, timezone)}`
+            ? `Collected ${timeLabel(board.collectedAt, timezone)}`
             : "No evidence collected yet"}
         </p>
         <p>

@@ -14,7 +14,7 @@ export const compact = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 1,
 });
 
-export function moment(value: string, timezone: string): string {
+export function timeLabel(value: string, timezone: string): string {
   return new Intl.DateTimeFormat("en-US", {
     month: "short",
     day: "numeric",

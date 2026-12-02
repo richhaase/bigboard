@@ -1,7 +1,7 @@
 import { BIGBOARD_ICON_DATA_URL } from "../../branding";
 import { zoneLabel } from "../../calendar";
 import { PERIOD_DAYS } from "../../shared";
-import { moment, periodLabel } from "../format";
+import { periodLabel, timeLabel } from "../format";
 import type { ShellProps, ViewProps } from "../view-model";
 import { Freshness, RefreshStatus, SourceStatus } from "./SourceStatus";
 
@@ -81,14 +81,14 @@ export function Banners(props: ShellProps) {
       {state.local && board?.collectedAt && (
         <p className="local-mode" role="status">
           This app does not let the panel reach BigBoard's server. You are exploring data collected{" "}
-          {moment(board.collectedAt, timezone)}. Filter changes apply to this panel only.
+          {timeLabel(board.collectedAt, timezone)}. Filter changes apply to this panel only.
         </p>
       )}
       {board?.historyStart && (
         <p className="local-mode" role="status">
           {board.configuration.needsRefresh
-            ? `Collected history starts ${moment(board.historyStart, timezone)}. Refresh sources to fill this period.`
-            : `This panel holds history from ${moment(board.historyStart, timezone)}. Ask your agent for earlier commits.`}
+            ? `Collected history starts ${timeLabel(board.historyStart, timezone)}. Refresh sources to fill this period.`
+            : `This panel holds history from ${timeLabel(board.historyStart, timezone)}. Ask your agent for earlier commits.`}
         </p>
       )}
       {state.notice && (

@@ -189,7 +189,7 @@ function registerBoardTools(server: McpServer, store: BoardStore): void {
         board_id: boardId,
         snapshot_id: z.string(),
         bucket_start: z.string().optional(),
-        person_id: z.string().min(1).max(8192).optional(),
+        person_id: z.string().optional(),
         cursor: z.string().optional(),
       }),
       annotations,

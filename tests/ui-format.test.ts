@@ -10,12 +10,12 @@ import {
   highlightText,
   intervalLabel,
   measure,
-  moment,
   percentChange,
   periodLabel,
   priorMeasure,
   signed,
   staleFetch,
+  timeLabel,
   trend,
 } from "../src/ui/format";
 
@@ -67,7 +67,7 @@ test("dates and times show in the board's time zone", () => {
   const instant = "2026-11-17T02:30:00.000Z";
   assert.equal(dateLabel(instant, "America/Denver"), "Nov 16");
   assert.equal(dateLabel(instant), "Nov 17");
-  assert.equal(moment(instant, "America/Denver"), "Nov 16, 7:30 PM MST");
+  assert.equal(timeLabel(instant, "America/Denver"), "Nov 16, 7:30 PM MST");
   assert.equal(intervalLabel(instant, "day", "America/Denver"), "Nov 16");
   assert.equal(intervalLabel(instant, "hour", "America/Denver"), "Nov 16, 7:30 PM");
   assert.equal(axisLabel(instant, "hour", "America/Denver"), "7:30 PM");

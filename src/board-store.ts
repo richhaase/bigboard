@@ -70,7 +70,7 @@ export class BoardStore {
   }
 
   sources(): SourceConfiguration {
-    return this.database.sources();
+    return this.database.configuration();
   }
 
   discover(roots: string[]): Promise<{ roots: string[]; repositories: DiscoveredRepository[] }> {
@@ -135,7 +135,7 @@ export class BoardStore {
         return {
           unchanged: true,
           snapshotId: knownSnapshotId,
-          refresh: this.database.progress(current.refresh),
+          refresh: this.database.readProgressState(current.refresh),
         };
       }
     }
@@ -149,7 +149,7 @@ export class BoardStore {
     const saved = this.boards.load(boardId);
     if (saved.revision !== expectedRevision) throw revisionConflict(saved.revision);
     const query = validateQuery({ ...saved.query, ...patch });
-    requireConfigured(this.database.sources().repositories, query.repository);
+    requireConfigured(this.database.configuration().repositories, query.repository);
     const next =
       JSON.stringify(query) === JSON.stringify(saved.query)
         ? saved

@@ -1,11 +1,11 @@
 import {
-  calendarEdges,
-  type Edge,
-  edgeIndex,
+  bucketSpans,
   intervalFor,
   periodFor,
-  previousEdge,
+  previousSpan,
   resolveTimezone,
+  type Span,
+  spanIndex,
 } from "./calendar";
 import { BoardError } from "./errors";
 import type {
@@ -31,6 +31,7 @@ import { byCodeUnit, MAX_EVIDENCE_FILES, trackingRef } from "./shared";
 
 const PAGE_SIZE = 25;
 const MAX_CURSOR_LENGTH = 16_384;
+const MAX_PERSON_ID_LENGTH = 8192;
 const MAX_BUCKET_RECORDS = 420;
 
 function encode(value: unknown): string {
@@ -120,9 +121,9 @@ export function projectCoverage(
   });
 }
 
-type Period = ReturnType<typeof periods>;
+type PeriodRecords = ReturnType<typeof periodRecords>;
 
-function periods(query: ScopeQuery, workspace: PanelWorkspace, fallbackUntil: string) {
+function periodRecords(query: ScopeQuery, workspace: PanelWorkspace, fallbackUntil: string) {
   const { collection, configuration } = workspace;
   const timezone = resolveTimezone(workspace.timezone);
   const { since, until, previousSince, previousUntil } = periodFor(
@@ -151,7 +152,7 @@ function periods(query: ScopeQuery, workspace: PanelWorkspace, fallbackUntil: st
           record => record.timestamp >= previousSince && record.timestamp < previousUntil,
         )
       : null;
-  const before = records.filter(record => record.timestamp < since);
+  const olderRecords = records.filter(record => record.timestamp < since);
   return {
     since,
     until,
@@ -160,17 +161,17 @@ function periods(query: ScopeQuery, workspace: PanelWorkspace, fallbackUntil: st
     coverage,
     current,
     previous,
-    before,
+    olderRecords,
     priorCovered,
   };
 }
 
-type Edges = Edge[];
+type Spans = Span[];
 
 function repositoryTotals(
   current: ActivityRecord[],
   previous: ActivityRecord[] | null,
-  edges: Edges,
+  spans: Spans,
 ): RepositoryTotal[] {
   const totals = new Map<string, RepositoryTotal>();
   const people = new Map<string, Set<string>>();
@@ -184,7 +185,7 @@ function repositoryTotals(
         additions: 0,
         deletions: 0,
         people: 0,
-        series: edges.map(() => 0),
+        series: spans.map(() => 0),
       };
       totals.set(repository, value);
       people.set(repository, new Set());
@@ -197,7 +198,7 @@ function repositoryTotals(
     value.additions += record.additions ?? 0;
     value.deletions += record.deletions ?? 0;
     people.get(record.repository)?.add(gitPersonId(record));
-    const index = edgeIndex(edges, record.timestamp);
+    const index = spanIndex(spans, record.timestamp);
     if (index >= 0) value.series[index] += 1;
   }
   for (const record of previous ?? []) {
@@ -214,8 +215,8 @@ function repositoryTotals(
 }
 
 function summarizePeople(
-  { current, previous, before, priorCovered }: Period,
-  edges: Edges,
+  { current, previous, olderRecords, priorCovered }: PeriodRecords,
+  spans: Spans,
 ): PersonSummary[] {
   const people = new Map<string, PersonSummary>();
   for (const record of current) {
@@ -232,8 +233,8 @@ function summarizePeople(
         deletions: 0,
         unknownLineCommits: 0,
         repositories: [],
-        series: edges.map(() => 0),
-        lineSeries: edges.map(() => 0),
+        series: spans.map(() => 0),
+        lineSeries: spans.map(() => 0),
         previousAdditions: null,
         previousDeletions: null,
         lastCommitAt: record.timestamp,
@@ -248,7 +249,7 @@ function summarizePeople(
     person.additions += record.additions ?? 0;
     person.deletions += record.deletions ?? 0;
     person.unknownLineCommits += Number(record.additions === null || record.deletions === null);
-    const index = edgeIndex(edges, record.timestamp);
+    const index = spanIndex(spans, record.timestamp);
     if (index >= 0) {
       person.series[index] += 1;
       person.lineSeries[index] += (record.additions ?? 0) + (record.deletions ?? 0);
@@ -270,7 +271,7 @@ function summarizePeople(
       ) ?? [0, 0, 0];
   }
   if (priorCovered) {
-    const known = new Set(before.map(gitPersonId));
+    const known = new Set(olderRecords.map(gitPersonId));
     for (const person of people.values()) person.newInPeriod = !known.has(person.id);
   }
   for (const person of people.values()) person.repositories.sort(byCodeUnit);
@@ -447,7 +448,7 @@ export function projectSnapshot<Q extends ScopeQuery>(
   workspace: ProjectedWorkspace,
 ): BoardSnapshot<Q> {
   const { configuration, collection } = workspace;
-  const period = periods(board.query, workspace, board.updatedAt);
+  const period = periodRecords(board.query, workspace, board.updatedAt);
   const { since, until, timezone, repositories, coverage, current, previous, priorCovered } =
     period;
   const historyStart = collection && collection.since > since ? collection.since : null;
@@ -458,19 +459,19 @@ export function projectSnapshot<Q extends ScopeQuery>(
       coverage.every(repo => repo.historyComplete && repo.linesComplete),
   );
   const interval = intervalFor(board.query.days);
-  const edges = calendarEdges(since, until, interval, timezone);
-  const recordLimit = Math.min(30, Math.floor(MAX_BUCKET_RECORDS / edges.length));
-  const buckets = edges.map(({ start, end }) => {
+  const spans = bucketSpans(since, until, interval, timezone);
+  const recordLimit = Math.min(30, Math.floor(MAX_BUCKET_RECORDS / spans.length));
+  const buckets = spans.map(({ start, end }) => {
     const selected = current.filter(record => record.timestamp >= start && record.timestamp < end);
-    const before = previousEdge({ start, end }, board.query.days, timezone);
-    const prior = previous?.filter(
-      record => record.timestamp >= before.start && record.timestamp < before.end,
+    const comparedSpan = previousSpan({ start, end }, board.query.days, timezone);
+    const comparedRecords = previous?.filter(
+      record => record.timestamp >= comparedSpan.start && record.timestamp < comparedSpan.end,
     );
     return {
       start,
       end,
-      previousStart: previous ? before.start : null,
-      ...lineTotals(selected, prior),
+      previousStart: previous ? comparedSpan.start : null,
+      ...lineTotals(selected, comparedRecords),
       recordIds: selected.slice(0, recordLimit).map(record => record.id),
       recordIdsTruncated: selected.length > recordLimit,
     };
@@ -482,8 +483,8 @@ export function projectSnapshot<Q extends ScopeQuery>(
     historyStart,
     trimmed: Boolean(workspace.trimmed),
   });
-  const totals = repositoryTotals(current, previous, edges);
-  const people = summarizePeople(period, edges);
+  const totals = repositoryTotals(current, previous, spans);
+  const people = summarizePeople(period, spans);
   return {
     refresh: workspace.refresh,
     boardId: board.boardId,
@@ -520,7 +521,7 @@ function selection(
   workspace: PanelWorkspace,
   snapshotId: string,
   bucketStart?: string,
-  { current }: Period = periods(board.query, workspace, board.scope.until),
+  { current }: PeriodRecords = periodRecords(board.query, workspace, board.scope.until),
 ) {
   if (board.snapshotId !== snapshotId)
     throw new BoardError(
@@ -553,7 +554,10 @@ export function projectPeople(
       "stale_snapshot",
       "The selected evidence changed. Read the board and select the current snapshot.",
     );
-  const sorted = summarizePeople(periods(board.query, workspace, board.scope.until), board.buckets);
+  const sorted = summarizePeople(
+    periodRecords(board.query, workspace, board.scope.until),
+    board.buckets,
+  );
   if (sort === "lines")
     sorted.sort(
       (a, b) =>
@@ -610,7 +614,7 @@ export function projectDigest(
     { boardId: "digest", revision: 0, updatedAt: now, query },
     workspace,
   );
-  const period = periods(board.query, workspace, board.scope.until);
+  const period = periodRecords(board.query, workspace, board.scope.until);
   const records = selection(board, workspace, board.snapshotId, undefined, period);
   const people = summarizePeople(period, board.buckets);
   const repositories = board.repositories;
@@ -663,6 +667,8 @@ export function projectEvidence(
   snapshotId: string,
   { bucketStart, cursor, personId }: EvidenceSelection = {},
 ): EvidenceResult {
+  if (personId !== undefined && (!personId || personId.length > MAX_PERSON_ID_LENGTH))
+    throw new BoardError("selection_not_found", "Use a personId returned by query_people.");
   const selected = selection(board, workspace, snapshotId, bucketStart);
   const records =
     personId === undefined ? selected : selected.filter(record => gitPersonId(record) === personId);

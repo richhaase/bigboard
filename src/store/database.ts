@@ -126,11 +126,11 @@ export class StoreDatabase {
     return row;
   }
 
-  sources(): SourceConfiguration {
+  configuration(): SourceConfiguration {
     return readConfiguration(this.workspaceRow().configuration);
   }
 
-  sourcesOrEmpty(): SourceConfiguration {
+  configurationOrEmpty(): SourceConfiguration {
     const row = this.workspaceRow();
     try {
       return readConfiguration(row.configuration);
@@ -157,11 +157,11 @@ export class StoreDatabase {
       timezone: this.deps.timezone(),
       configuration: readConfiguration(row.configuration),
       collection: row.collection === null ? null : readCollection(row.collection),
-      refresh: this.progress(row.refresh),
+      refresh: this.readProgressState(row.refresh),
     };
   }
 
-  progress(state: unknown): RefreshProgress | null {
+  readProgressState(state: unknown): RefreshProgress | null {
     if (state === null || state === undefined) return null;
     const progress = readProgress(state);
     if (!progress) return null;
@@ -216,7 +216,9 @@ export class StoreDatabase {
         `SELECT refresh_progress.run_id,refresh_progress.state FROM refresh_progress JOIN workspace ON workspace.id=1 AND ${CURRENT_RUN} WHERE refresh_progress.slot=1 AND workspace.revision=?`,
       )
       .get(configurationRevision);
-    return other && this.progress(other.state)?.status === "running" ? String(other.run_id) : null;
+    return other && this.readProgressState(other.state)?.status === "running"
+      ? String(other.run_id)
+      : null;
   }
 
   claimRefresh(configurationRevision: number, progress: RefreshProgress): number {
@@ -230,13 +232,13 @@ export class StoreDatabase {
         "configuration_conflict",
         "Source settings changed. Read the settings and retry refresh.",
       );
-    const epoch = Number(started.verification);
+    const verification = Number(started.verification);
     this.connection()
       .prepare(
         "INSERT INTO refresh_progress (slot,run_id,configuration_revision,verification,state) VALUES (1,?,?,?,?) ON CONFLICT(slot) DO UPDATE SET run_id=excluded.run_id,configuration_revision=excluded.configuration_revision,verification=excluded.verification,state=excluded.state",
       )
-      .run(progress.id, configurationRevision, epoch, JSON.stringify(progress));
-    return epoch;
+      .run(progress.id, configurationRevision, verification, JSON.stringify(progress));
+    return verification;
   }
 
   writeProgress(progress: RefreshProgress): void {
@@ -249,19 +251,19 @@ export class StoreDatabase {
     const row = this.connection()
       .prepare("SELECT state FROM refresh_progress WHERE slot=1 AND run_id=?")
       .get(runId);
-    return row ? this.progress(row.state) : null;
+    return row ? this.readProgressState(row.state) : null;
   }
 
   storeCollection(
     collection: CollectedWorkspace,
     configurationRevision: number,
-    epoch: number,
+    verification: number,
   ): boolean {
     const result = this.connection()
       .prepare(
         "UPDATE workspace SET collection=?,generation=generation+1 WHERE id=1 AND revision=? AND verification=?",
       )
-      .run(JSON.stringify(collection), configurationRevision, epoch);
+      .run(JSON.stringify(collection), configurationRevision, verification);
     return Number(result.changes) === 1;
   }
 }

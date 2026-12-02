@@ -106,7 +106,7 @@ export class Refresher {
     onProgress?: ProgressListener,
     check?: OpenTimeCheck,
   ): Promise<RefreshResult> {
-    const revision = this.database.sources().revision;
+    const revision = this.database.configuration().revision;
     const active = this.run;
     if (active && active.revision === revision) {
       if (onProgress) active.listeners.add(onProgress);
@@ -135,7 +135,7 @@ export class Refresher {
     signal?: AbortSignal,
     check?: OpenTimeCheck,
   ): Promise<RefreshResult> {
-    const configuration = this.database.sources();
+    const configuration = this.database.configuration();
     if (!configuration.repositories.length)
       throw new BoardError(
         "sources_required",
@@ -151,12 +151,12 @@ export class Refresher {
     );
     const claim = this.database.transaction(
       "IMMEDIATE",
-      (): { elsewhere: string } | { elsewhere: null; epoch: number } => {
+      (): { elsewhere: string } | { elsewhere: null; verification: number } => {
         const elsewhere = this.database.runningElsewhere(configuration.revision);
         if (elsewhere) return { elsewhere };
         return {
           elsewhere: null,
-          epoch: this.database.claimRefresh(configuration.revision, reporter.progress),
+          verification: this.database.claimRefresh(configuration.revision, reporter.progress),
         };
       },
     );
@@ -186,7 +186,7 @@ export class Refresher {
         until,
         git: git.sort((a, b) => a.repository.id.localeCompare(b.repository.id)),
       };
-      if (!this.database.storeCollection(collection, configuration.revision, claim.epoch))
+      if (!this.database.storeCollection(collection, configuration.revision, claim.verification))
         throw new BoardError("refresh_superseded", SUPERSEDED);
       const outcome = this.outcome(configuration, collection);
       reporter.finish(

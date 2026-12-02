@@ -35,7 +35,7 @@ export class SourceSettings {
     roots: string[],
   ): Promise<{ roots: string[]; repositories: DiscoveredRepository[] }> {
     const signal = AbortSignal.timeout(SELECTION_TIMEOUT);
-    const configured = new Set(this.database.sources().repositories.map(repo => repo.id));
+    const configured = new Set(this.database.configuration().repositories.map(repo => repo.id));
     try {
       const found = await this.deps.discoverRepositories(roots, signal);
       return {
@@ -59,7 +59,7 @@ export class SourceSettings {
   }
 
   async configure(changes: SourceChanges): Promise<SourceConfiguration> {
-    const current = this.database.sourcesOrEmpty();
+    const current = this.database.configurationOrEmpty();
     if (changes.expectedRevision !== undefined && changes.expectedRevision !== current.revision)
       throw settingsChanged();
     const fetch = changes.fetch ?? current.fetch !== false;
